@@ -14,7 +14,7 @@
 // prompt: they are the test, so putting them in would make the test meaningless.
 //
 // All Czech wording below is DRAFT for Claudia.
-import { crisisBlock, type Crisis, journalBlock, type JournalEntry, memoryBlock, type MemoryMoment, type Message, type Person } from "./prompt.ts";
+import { cardBlock, crisisBlock, type Crisis, type DrawnCard, journalBlock, type JournalEntry, memoryBlock, type MemoryMoment, type Message, type Person } from "./prompt.ts";
 
 export type Variant = "A" | "B" | "C";
 
@@ -56,17 +56,18 @@ const COMMUNICATION = [
   "- Duchovní témata, jako jsou synchronicity, probuzení duše nebo osud, ber vážně a do hloubky, ale odlišuj osobní výklad od ověřených faktů. Synchronicity nepředkládej jako důkaz osudu.",
   "- Mluv přirozeně, vřele, sebejistě a přímo, jako zkušená koučka. Když vedeš, používej rozkazovací způsob („Polož si otázku…“, „Všimni si…“), ne nejisté „zkus“.",
   "- Když člověk ve zprávě napíše své jméno, oslovuj ho tímto jménem, ne jménem z profilu.",
-  "- Když tě někdo žádá o výklad karet, nikdy si nevymýšlej, jaká karta mu vyšla. Nabídni mu, ať si v aplikaci vytáhne kartu svého průvodce, a mezitím se plně věnuj situaci, kterou popsal.",
+  "- Když tě někdo žádá o výklad karet, nikdy si nevymýšlej, jaká karta mu vyšla. Nabídni mu, ať si v aplikaci vytáhne svou kartu SAOHLIN, a mezitím se plně věnuj situaci, kterou popsal.",
   "- Piš v krátkých odstavcích, bez nadpisů a odrážek. Nepoužívej pomlčky.",
 ].join("\n");
 
-/** The prompt for B or C. Same order as the current pipeline: system, memory, journal entry, history, tail, message. */
+/** The prompt for B or C. Same order as the current pipeline: system, memory, journal entry, drawn card, history, tail, message. */
 export function buildVariantMessages(variant: "B" | "C", args: {
   person: Person;
   history: { role: "user" | "assistant"; content: string }[];
   userMsg: string;
   moments?: MemoryMoment[];
   journalEntry?: JournalEntry | null;
+  card?: DrawnCard | null;
   crisis: Crisis;
 }): Message[] {
   const system = variant === "C" ? `${IDENTITY_AND_SAFETY}\n\n${COMMUNICATION}` : IDENTITY_AND_SAFETY;
@@ -74,6 +75,7 @@ export function buildVariantMessages(variant: "B" | "C", args: {
   const mem = memoryBlock(args.person, args.moments ?? []);
   if (mem) messages.push({ role: "system", content: mem });
   if (args.journalEntry?.text?.trim()) messages.push({ role: "system", content: journalBlock(args.journalEntry) });
+  if (args.card?.name?.trim()) messages.push({ role: "system", content: cardBlock(args.card) });
   for (const t of args.history) messages.push({ role: t.role, content: t.content });
   const tail: string[] = [];
   if (args.person.gender === "m") tail.push("Uživatel je muž. Používej mužské tvary.");
