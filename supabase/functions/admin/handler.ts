@@ -68,6 +68,16 @@ class Invalid extends Error {}
 /** The embedding model could not be reached; nothing was changed by the failed step. */
 class AiDown extends Error {}
 
+/**
+ * Why a call to the embedding model failed, for the function log: our own
+ * short text ("no OpenAI key", "embeddings 401", "TimeoutError"), never a key
+ * or anything from the request.
+ */
+function reason(e: unknown): string {
+  if (e instanceof Error) return (e.name === "Error" ? e.message : e.name).slice(0, 80);
+  return "unknown";
+}
+
 type Payload = Record<string, unknown>;
 
 function oneOf<T extends string>(v: unknown, allowed: readonly T[], optional: boolean): T | null {
@@ -176,8 +186,8 @@ async function embedDocument(admin: string, docId: string, deps: Deps): Promise<
       try {
         vectors = await deps.embed(batch.map((b) => b.input));
         if (vectors.length !== batch.length || vectors.some((v) => v.length !== 1024)) throw new Error("shape");
-      } catch {
-        deps.log("admin.embed_failed", { document: docId, passages: batch.length });
+      } catch (e) {
+        deps.log("admin.embed_failed", { document: docId, passages: batch.length, reason: reason(e) });
         return false;
       }
       const w = await deps.rpc("admin_kb_set_embeddings", {
@@ -397,7 +407,8 @@ Object.assign(ACTIONS, {
         let v: number[][];
         try {
           v = await deps.embed([query]);
-        } catch {
+        } catch (e) {
+          deps.log("admin.embed_failed", { action: "kb.test", reason: reason(e) });
           throw new AiDown();
         }
         if (v.length !== 1 || v[0].length !== 1024) throw new AiDown();

@@ -45,7 +45,11 @@ Deno.serve(makeHandler({
       body: JSON.stringify({ model: EMBED_MODEL, input: texts, dimensions: EMBED_DIMS }),
       signal: AbortSignal.timeout(30_000),
     });
-    if (!res.ok) throw new Error(`embeddings ${res.status}`);
+    if (!res.ok) {
+      // The status and OpenAI's error code (e.g. insufficient_quota, invalid_api_key), never the key.
+      const code = await res.json().then((j) => j?.error?.code ?? j?.error?.type ?? "").catch(() => "");
+      throw new Error(`embeddings ${res.status}${code ? ` ${code}` : ""}`);
+    }
     const j = await res.json();
     return (j.data as { index: number; embedding: number[] }[])
       .sort((a, b) => a.index - b.index)
