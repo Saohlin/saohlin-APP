@@ -299,6 +299,8 @@ const ACTIONS: Record<string, (admin: string, p: Payload) => Call> = {
 // Knowledge base -----------------------------------------------------------------
 
 Object.assign(ACTIONS, {
+  // Counts for the Overview: knowledge base and cards (no text, nothing per person).
+  "dashboard": (admin: string): Call => ({ fn: "admin_dashboard", args: { p_admin: admin } }),
   "kb.list": (admin: string, p: Payload): Call => ({
     fn: "admin_kb_list",
     args: {
