@@ -6,8 +6,11 @@
 // comes from the token, never from the body, and every admin_* database
 // function checks the flag again.
 //
-// Pure: the token check and the database are passed in, so this is tested
-// without Supabase (handler_test.ts). index.ts wires the real ones.
+// Pure: the token check, the database and the embedding model are passed in,
+// so this is tested without Supabase or OpenAI (handler_test.ts). index.ts
+// wires the real ones.
+import { chunkText } from "../_shared/kb/chunk.ts";
+import { maxLimits, retrievalQuery } from "../_shared/pipeline/query.ts";
 
 export type Claims = {
   sub: string;
@@ -29,12 +32,19 @@ export type CardArt = {
   remove: (paths: string[]) => Promise<void>;
 };
 
+/**
+ * The locked embedding model (text-embedding-3-large, 1,024 dimensions, as in
+ * kb.embedding_lock): one vector per text, in order. Throws when unavailable.
+ */
+export type Embed = (texts: string[]) => Promise<number[][]>;
+
 export type Deps = {
   /** Verifies the token and returns its claims, or null when it is not valid. */
   verify: (token: string) => Promise<Claims | null>;
   rpc: Rpc;
   log: Log;
   art: CardArt;
+  embed: Embed;
 };
 
 export const MARKS = ["right", "too_generic", "should_have_asked", "wrong_guide"] as const;
@@ -43,9 +53,20 @@ export const CARD_STATUSES = ["draft", "published"] as const;
 export const ART_TYPES = ["png", "jpg", "webp"] as const;
 /** Longest allowed length of each card text, as in the cards table. */
 export const CARD_LIMITS = { name: 60, keyword: 40, quote: 300, message: 2000, step: 3000, mantra: 500, meaning: 30000 } as const;
+/** The searched collections; new material goes into knowledge or video. */
+export const KB_COLLECTIONS = ["knowledge", "video", "guide", "realclient"] as const;
+export const KB_NEW_COLLECTIONS = ["knowledge", "video"] as const;
+export const KB_STATUSES = ["pending_approval", "approved", "archived"] as const;
+export const KB_LIMITS = { title: 200, text: 400_000, passage: 20_000, passages: 500, query: 200, test: 2_000 } as const;
+/** Passages sent to the embedding model in one request. */
+const EMBED_BATCH = 64;
+/** Passage ids come from file names (Czech, spaces, punctuation): any printable text. */
+const CHUNK_ID = /^[^\u0000-\u001f\u007f]{1,400}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 class Invalid extends Error {}
+/** The embedding model could not be reached; nothing was changed by the failed step. */
+class AiDown extends Error {}
 
 type Payload = Record<string, unknown>;
 
@@ -106,6 +127,23 @@ function cardInput(v: unknown): Record<string, unknown> {
   };
 }
 
+function chunkId(v: unknown): string {
+  if (typeof v !== "string" || !CHUNK_ID.test(v)) throw new Invalid();
+  return v;
+}
+
+function bool(v: unknown): boolean {
+  if (typeof v !== "boolean") throw new Invalid();
+  return v;
+}
+
+/** Required text, trimmed, 1..max characters. */
+function required(v: unknown, max: number): string {
+  const t = text(v, max)?.trim();
+  if (!t) throw new Invalid();
+  return t;
+}
+
 /** The artwork path the database hands back for removal, if any. */
 function removable(data: unknown): string | null {
   const v = (data as { removeArt?: unknown } | null)?.removeArt;
@@ -115,8 +153,67 @@ function removable(data: unknown): string | null {
 type Call = {
   fn: string;
   args: Record<string, unknown>;
+  /** Runs before the database call (embedding what an approval needs). */
+  before?: (deps: Deps) => Promise<Record<string, unknown> | void>;
   /** Runs after the database call succeeds; its result is what the caller gets. */
   after?: (data: unknown, deps: Deps) => Promise<unknown>;
+};
+
+/**
+ * Embeds every passage of one document whose vector is missing or out of
+ * date. Best effort: returns false when the model could not be reached, and
+ * the document then shows its passages as waiting (retry with kb.embed).
+ */
+async function embedDocument(admin: string, docId: string, deps: Deps): Promise<boolean> {
+  for (let round = 0; round < 5; round++) {
+    const q = await deps.rpc("admin_kb_embed_queue", { p_admin: admin, p_id: docId });
+    if (q.error) throw new Error("DB");
+    const items = (q.data ?? []) as { id: string; hash: string; input: string }[];
+    if (!items.length) return true;
+    for (let i = 0; i < items.length; i += EMBED_BATCH) {
+      const batch = items.slice(i, i + EMBED_BATCH);
+      let vectors: number[][];
+      try {
+        vectors = await deps.embed(batch.map((b) => b.input));
+        if (vectors.length !== batch.length || vectors.some((v) => v.length !== 1024)) throw new Error("shape");
+      } catch {
+        deps.log("admin.embed_failed", { document: docId, passages: batch.length });
+        return false;
+      }
+      const w = await deps.rpc("admin_kb_set_embeddings", {
+        p_admin: admin,
+        p_items: batch.map((b, k) => ({ id: b.id, hash: b.hash, embedding: vectors[k] })),
+      });
+      if (w.error) throw new Error("DB");
+    }
+  }
+  return true;
+}
+
+/** One page of a document's passages: never the whole document at once. */
+type Page = { p_limit: number; p_offset: number };
+const KB_PASSAGE_PAGE = 25;
+function page(p: Payload): Page {
+  return { p_limit: int(p.limit, KB_PASSAGE_PAGE, 1, 100), p_offset: int(p.offset, 0, 0, 100_000) };
+}
+
+/** The document with the page of passages the admin is looking at. */
+async function readPage(admin: string, docId: string, pg: Page, deps: Deps): Promise<Record<string, unknown>> {
+  const d = await deps.rpc("admin_kb_get", { p_admin: admin, p_id: docId, ...pg });
+  if (d.error) throw new Error("DB");
+  return d.data as Record<string, unknown>;
+}
+
+/** The document after an embedding pass, flagged when the model was unreachable. */
+async function embedded(admin: string, docId: string, pg: Page, deps: Deps): Promise<unknown> {
+  const ok = await embedDocument(admin, docId, deps);
+  return { ...(await readPage(admin, docId, pg, deps)), embedFailed: !ok };
+}
+
+const docIdOf = (data: unknown): string => {
+  const id = (data as { id?: unknown } | null)?.id;
+  if (typeof id !== "string") throw new Error("shape");
+  return id;
 };
 
 async function removeArt(data: unknown, deps: Deps) {
@@ -199,6 +296,116 @@ const ACTIONS: Record<string, (admin: string, p: Payload) => Call> = {
   }),
 };
 
+// Knowledge base -----------------------------------------------------------------
+
+Object.assign(ACTIONS, {
+  "kb.list": (admin: string, p: Payload): Call => ({
+    fn: "admin_kb_list",
+    args: {
+      p_admin: admin,
+      p_collection: oneOf(p.collection, KB_COLLECTIONS, true),
+      p_status: oneOf(p.status, KB_STATUSES, true),
+      p_query: text(p.query, KB_LIMITS.query)?.trim() || null,
+      p_limit: int(p.limit, 25, 1, 100),
+      p_offset: int(p.offset, 0, 0, 1_000_000),
+    },
+  }),
+  "kb.get": (admin: string, p: Payload): Call => ({ fn: "admin_kb_get", args: { p_admin: admin, p_id: uuid(p.id), ...page(p) } }),
+  // New material: split into passages here, saved as waiting, then embedded so
+  // the test box can already find it before it is approved.
+  "kb.create": (admin: string, p: Payload): Call => {
+    const passages = chunkText(required(p.text, KB_LIMITS.text));
+    if (!passages.length || passages.length > KB_LIMITS.passages || passages.some((x) => x.length > KB_LIMITS.passage)) {
+      throw new Invalid();
+    }
+    return {
+      fn: "admin_kb_create",
+      args: {
+        p_admin: admin,
+        p_collection: oneOf(p.collection, KB_NEW_COLLECTIONS, false),
+        p_title: required(p.title, KB_LIMITS.title),
+        p_passages: passages,
+      },
+      after: (data, deps) => embedded(admin, docIdOf(data), page({}), deps),
+    };
+  },
+  // Changes to a document answer with the page of passages the admin is on.
+  "kb.rename": (admin: string, p: Payload): Call => {
+    const pg = page(p);
+    return {
+      fn: "admin_kb_rename",
+      args: { p_admin: admin, p_id: uuid(p.id), p_title: required(p.title, KB_LIMITS.title) },
+      after: (data, deps) => embedded(admin, docIdOf(data), pg, deps),
+    };
+  },
+  "kb.savePassage": (admin: string, p: Payload): Call => {
+    const pg = page(p);
+    return {
+      fn: "admin_kb_save_passage",
+      args: { p_admin: admin, p_chunk: chunkId(p.id), p_text: required(p.text, KB_LIMITS.passage) },
+      after: (data, deps) => embedded(admin, docIdOf(data), pg, deps),
+    };
+  },
+  "kb.hidePassage": (admin: string, p: Payload): Call => {
+    const pg = page(p);
+    return {
+      fn: "admin_kb_hide_passage",
+      args: { p_admin: admin, p_chunk: chunkId(p.id), p_hidden: bool(p.hidden) },
+      after: (data, deps) => readPage(admin, docIdOf(data), pg, deps),
+    };
+  },
+  "kb.deletePassage": (admin: string, p: Payload): Call => {
+    const pg = page(p);
+    return {
+      fn: "admin_kb_delete_passage",
+      args: { p_admin: admin, p_chunk: chunkId(p.id) },
+      after: (data, deps) => readPage(admin, docIdOf(data), pg, deps),
+    };
+  },
+  "kb.embed": (admin: string, p: Payload): Call => {
+    const id = uuid(p.id);
+    const pg = page(p);
+    return { fn: "admin_kb_get", args: { p_admin: admin, p_id: id, p_limit: 1, p_offset: 0 }, after: (_d, deps) => embedded(admin, id, pg, deps) };
+  },
+  // Approve, enable or disable. Before approving, anything still waiting for
+  // its vector is embedded, so one click is enough.
+  "kb.status": (admin: string, p: Payload): Call => {
+    const ids = uuids(p.ids, 500);
+    const status = oneOf(p.status, ["approved", "archived"] as const, false);
+    return {
+      fn: "admin_kb_set_status",
+      args: { p_admin: admin, p_ids: ids, p_status: status },
+      before: status === "approved"
+        ? async (deps) => {
+          for (const id of ids) await embedDocument(admin, id, deps);
+        }
+        : undefined,
+    };
+  },
+  "kb.delete": (admin: string, p: Payload): Call => ({ fn: "admin_kb_delete", args: { p_admin: admin, p_id: uuid(p.id) } }),
+  // What the chat would retrieve for this message: the same query text (a
+  // first message has no previous turn), the same model, the same limits.
+  "kb.test": (admin: string, p: Payload): Call => {
+    const message = required(p.text, KB_LIMITS.test);
+    const query = retrievalQuery(message, null);
+    return {
+      fn: "admin_kb_test",
+      args: { p_admin: admin, q_text: query, p_limits: maxLimits() },
+      before: async (deps) => {
+        let v: number[][];
+        try {
+          v = await deps.embed([query]);
+        } catch {
+          throw new AiDown();
+        }
+        if (v.length !== 1 || v[0].length !== 1024) throw new AiDown();
+        return { q_embedding: JSON.stringify(v[0]) };
+      },
+      after: async (data) => ({ ...(data as Record<string, unknown>), limits: maxLimits() }),
+    };
+  },
+});
+
 export const ACTION_NAMES = ["me", ...Object.keys(ACTIONS)];
 
 const json = (status: number, body: unknown) =>
@@ -212,6 +419,7 @@ function fromDb(error: NonNullable<DbError>): Response {
   if (code === "P0002" || msg === "NOT_FOUND") return json(404, { code: "NOT_FOUND" });
   if (code === "22023" || code === "23514" || msg === "INVALID_INPUT") return json(400, { code: "INVALID_INPUT" });
   if (msg === "NO_ART") return json(409, { code: "NO_ART" });
+  if (msg === "PROTECTED") return json(409, { code: "PROTECTED" });
   return json(500, { code: "INTERNAL" });
 }
 
@@ -258,6 +466,16 @@ export function makeHandler(deps: Deps) {
       call = build(admin, payload);
     } catch {
       return json(400, { code: "INVALID_INPUT" });
+    }
+
+    if (call.before) {
+      try {
+        const extra = await call.before(deps);
+        if (extra) call.args = { ...call.args, ...extra };
+      } catch (e) {
+        deps.log("admin.failed", { action, code: e instanceof AiDown ? "ai" : "before" });
+        return e instanceof AiDown ? json(503, { code: "AI_UNAVAILABLE" }) : json(500, { code: "INTERNAL" });
+      }
     }
 
     const { data, error } = await deps.rpc(call.fn, call.args);

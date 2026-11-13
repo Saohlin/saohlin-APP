@@ -27,6 +27,7 @@ function setup(
       return Promise.resolve({ data: result.data ?? { ok: true }, error: result.error ?? null });
     },
     log: (event, fields) => logs.push(`${event} ${JSON.stringify(fields ?? {})}`),
+    embed: () => Promise.reject(new Error("not used here")),
     art: {
       signUpload: (path) => {
         signed.push(path);

@@ -5,7 +5,9 @@
 // headers. The checks and the actions are in handler.ts.
 //
 // SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided
-// by the platform. No other secret is needed.
+// by the platform. OPENAI_API_KEY (already set for chat and jobs; project
+// secrets are shared by all functions) embeds knowledge base passages and the
+// test-box message with the locked model.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { log } from "../_shared/chat/log.ts";
 import { makeHandler, type Claims } from "./handler.ts";
@@ -13,6 +15,11 @@ import { makeHandler, type Claims } from "./handler.ts";
 const url = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+const openaiKey = Deno.env.get("OPENAI_API_KEY") ?? "";
+/** Locked in kb.embedding_lock; every stored vector was made this way. */
+const EMBED_MODEL = "text-embedding-3-large";
+const EMBED_DIMS = 1024;
 
 const opts = { auth: { persistSession: false, autoRefreshToken: false } };
 const auth = createClient(url, anonKey, opts);
@@ -30,6 +37,20 @@ Deno.serve(makeHandler({
     return { data, error };
   },
   log,
+  embed: async (texts) => {
+    if (!openaiKey) throw new Error("no OpenAI key");
+    const res = await fetch("https://api.openai.com/v1/embeddings", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: EMBED_MODEL, input: texts, dimensions: EMBED_DIMS }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`embeddings ${res.status}`);
+    const j = await res.json();
+    return (j.data as { index: number; embedding: number[] }[])
+      .sort((a, b) => a.index - b.index)
+      .map((d) => d.embedding);
+  },
   art: {
     signUpload: async (path) => {
       const { data, error } = await service.storage.from("card-art").createSignedUploadUrl(path);
