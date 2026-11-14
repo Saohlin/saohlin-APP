@@ -65,7 +65,12 @@ const CHUNK_ID = /^[^\u0000-\u001f\u007f]{1,400}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 class Invalid extends Error {}
-/** The embedding model could not be reached; nothing was changed by the failed step. */
+/**
+ * The embedding model could not be reached; nothing was changed by the failed
+ * step. The message is the short reason from reason() and goes back to the
+ * admin panel, which only admins see, so the failure can be read off the
+ * screen instead of the function log.
+ */
 class AiDown extends Error {}
 
 /**
@@ -409,9 +414,9 @@ Object.assign(ACTIONS, {
           v = await deps.embed([query]);
         } catch (e) {
           deps.log("admin.embed_failed", { action: "kb.test", reason: reason(e) });
-          throw new AiDown();
+          throw new AiDown(reason(e));
         }
-        if (v.length !== 1 || v[0].length !== 1024) throw new AiDown();
+        if (v.length !== 1 || v[0].length !== 1024) throw new AiDown("bad embedding");
         return { q_embedding: JSON.stringify(v[0]) };
       },
       after: async (data) => ({ ...(data as Record<string, unknown>), limits: maxLimits() }),
@@ -487,7 +492,9 @@ export function makeHandler(deps: Deps) {
         if (extra) call.args = { ...call.args, ...extra };
       } catch (e) {
         deps.log("admin.failed", { action, code: e instanceof AiDown ? "ai" : "before" });
-        return e instanceof AiDown ? json(503, { code: "AI_UNAVAILABLE" }) : json(500, { code: "INTERNAL" });
+        return e instanceof AiDown
+          ? json(503, { code: "AI_UNAVAILABLE", detail: e.message || undefined })
+          : json(500, { code: "INTERNAL" });
       }
     }
 

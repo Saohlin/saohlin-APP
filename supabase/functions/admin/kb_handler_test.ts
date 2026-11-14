@@ -151,7 +151,10 @@ Deno.test("kb.test embeds the message as the chat would and asks with the chat's
 
 Deno.test("kb.test with the model down is 503 and touches nothing", async () => {
   const t = setup({}, () => Promise.reject(new Error("down")));
-  assert.deepEqual(await read(await t.handle(post("kb.test", { text: "Ahoj" }))), { status: 503, body: { code: "AI_UNAVAILABLE" } });
+  assert.deepEqual(await read(await t.handle(post("kb.test", { text: "Ahoj" }))), {
+    status: 503,
+    body: { code: "AI_UNAVAILABLE", detail: "down" },
+  });
   assert.equal(t.calls.length, 0);
   assert.equal((await t.handle(post("kb.test", { text: "" }))).status, 400);
 });
