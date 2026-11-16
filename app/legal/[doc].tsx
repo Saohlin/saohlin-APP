@@ -21,7 +21,7 @@ export default function LegalDoc() {
       <Title className="pt-lg">{t(key)}</Title>
       {/* TODO: final reviewed Czech text. */}
       <Text variant="caption" className="pt-lg">
-        {t('cards.descriptionPending')}
+        {t('legal.pending')}
       </Text>
     </Screen>
   );
