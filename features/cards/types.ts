@@ -60,3 +60,21 @@ export type CardDraw = {
 export type CardReading =
   | { kind: 'ok'; conversationId: string }
   | { kind: 'limit'; code: 'AI_PAUSED' | 'PAYWALL' };
+
+/** One card from the user's draw history (`card_draws`, newest first). */
+export type CardHistoryItem = {
+  /** The draw (not the card). */
+  id: string;
+  /** Null when the card was deleted later; the name stays. */
+  cardId: string | null;
+  cardName: string;
+  /** The Prague day the draw counts for, `YYYY-MM-DD`. */
+  drawDay: string;
+  drawnAt: string;
+  /** Set once the user asked CLAUDIA AI for a reading of this draw. */
+  conversationId: string | null;
+  /** Null when the card is no longer published or has no artwork. */
+  artUrl: string | null;
+};
+
+export type CardHistoryPage = { items: CardHistoryItem[]; nextCursor: string | null };

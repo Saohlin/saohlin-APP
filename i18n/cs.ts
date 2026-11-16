@@ -355,6 +355,14 @@ export const cs = {
     backToCards: 'Zpět ke kartám',
     // DRAFT (16 Nov): the CLAUDIA AI reading of a drawn card.
     drawAgainTester: 'Vytáhnout další kartu (test)',
+    // DRAFT (16 Nov): draw history on the profile.
+    historyOpen: 'Moje vytažené karty',
+    historyRead: 'Výklad od CLAUDIA AI',
+    historyNotRead: 'Bez výkladu',
+    historyGone: 'Karta už není dostupná',
+    historyEmptyTitle: 'Zatím tu nejsou žádné karty',
+    historyEmptyMessage: 'Tady uvidíš všechny karty, které si vytáhneš, i jejich výklady.',
+    historyLoadFailed: 'Historii se nepodařilo načíst',
     readingOpener: 'Chci svůj výklad ke kartě {name}.',
     readingOpenerPlain: 'Chci svůj výklad k dnešní kartě.',
     readingTitle: 'Výklad karty',
@@ -362,8 +370,6 @@ export const cs = {
     readingAiPaused: 'CLAUDIA AI máš teď pozastavenou. Výklad půjde, až ji v nastavení zase zapneš.',
     readingOffline: 'Bez připojení to nejde. Zkus to znovu, až budeš online.',
     readingFailed: 'Výklad se nepodařilo otevřít. Zkus to prosím znovu.',
-    // Placeholder until the final guide descriptions arrive.
-    descriptionPending: 'Popis tohoto průvodce doplníme už brzy.',
   },
 
   profile: {
@@ -447,6 +453,8 @@ export const cs = {
     privacy: 'Zásady ochrany osobních údajů',
     terms: 'Podmínky používání',
     aiDisclosure: 'Informace o CLAUDIA AI',
+    // DRAFT (16 Nov): until the lawyer-reviewed texts arrive.
+    pending: 'Text tohoto dokumentu právě dokončujeme. Brzy ho tu najdeš.',
     exportData: 'Exportovat moje data',
     deleteAccount: 'Smazat můj účet',
     withdrawConsent: 'Odvolat souhlas',

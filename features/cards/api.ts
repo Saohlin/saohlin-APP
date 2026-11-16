@@ -6,7 +6,7 @@
  * Failures are thrown as `CardsError`, with a kind a screen can act on.
  */
 import { supabase } from '../../lib/supabase';
-import type { Card, CardDraw, CardReading, CardRow } from './types';
+import type { Card, CardDraw, CardHistoryItem, CardHistoryPage, CardReading, CardRow } from './types';
 
 const CARD_COLUMNS = 'id, position, name, keywords, quote, message, step, mantra, art_path, updated_at';
 
@@ -111,4 +111,45 @@ export async function startReading(drawId: string): Promise<CardReading> {
   );
   if (res.kind === 'ok') return res;
   return { kind: 'limit', code: res.code === 'PAYWALL' ? 'PAYWALL' : 'AI_PAUSED' };
+}
+
+export const HISTORY_PAGE = 30;
+
+type DrawRow = {
+  id: string;
+  card_id: string | null;
+  card_name: string;
+  draw_day: string;
+  drawn_at: string;
+  conversation_id: string | null;
+  // Row rules show published cards only: null for a card unpublished since.
+  cards: { art_path: string | null } | null;
+};
+
+/**
+ * The user's own draws, newest first, a page at a time. Pass the previous
+ * page's `nextCursor` (a `drawn_at`) to continue. Row rules return only the
+ * signed-in user's draws.
+ */
+export async function listDraws(before: string | null = null): Promise<CardHistoryPage> {
+  const rows = await run<DrawRow[] | null>(() => {
+    let q = supabase
+      .from('card_draws')
+      .select('id, card_id, card_name, draw_day, drawn_at, conversation_id, cards(art_path)')
+      .order('drawn_at', { ascending: false })
+      .limit(HISTORY_PAGE);
+    if (before) q = q.lt('drawn_at', before);
+    return q;
+  });
+  const items: CardHistoryItem[] = (rows ?? []).map((r) => ({
+    id: r.id,
+    cardId: r.card_id,
+    cardName: r.card_name,
+    drawDay: r.draw_day,
+    drawnAt: r.drawn_at,
+    conversationId: r.conversation_id,
+    artUrl: artUrl(r.cards?.art_path ?? null),
+  }));
+  const last = items[items.length - 1];
+  return { items, nextCursor: items.length === HISTORY_PAGE && last ? last.drawnAt : null };
 }

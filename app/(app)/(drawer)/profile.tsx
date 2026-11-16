@@ -3,15 +3,16 @@ import { View } from 'react-native';
 
 import { useSession } from '../../../auth';
 import {
+  cx,
   GlassCard,
   Icon,
   LiquidButton,
+  ListRow,
   Screen,
   SectionHeader,
   SoftCard,
   Text,
   TopBar,
-  cx,
   type IconName,
 } from '../../../components/ui';
 import { useI18n } from '../../../i18n';
@@ -163,6 +164,12 @@ export default function ProfileTab() {
         {member ? null : (
           <LiquidButton height={ACTION_H} title={t('membership.getStarted')} onPress={() => router.push('/paywall')} />
         )}
+      </GlassCard>
+
+      {/* Historie výkladů: every card drawn, and its reading (Proposal §4.9). */}
+      <SectionHeader title={t('cards.drawHistory')} className="pt-lg" />
+      <GlassCard padding="px-md">
+        <ListRow icon="cards" title={t('cards.historyOpen')} onPress={() => router.push('/profile/cards')} />
       </GlassCard>
 
       {/* The "More" section is switched off for now; `profile.more` is kept for it.

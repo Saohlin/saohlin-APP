@@ -2,17 +2,18 @@
  * Server state for the cards, through TanStack Query. Screens use these hooks
  * only; they never call the API directly.
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 
-import { CardsError, drawCard, getCard, getTodayDraw, listPublishedCards, startReading } from './api';
+import { CardsError, drawCard, getCard, getTodayDraw, listDraws, listPublishedCards, startReading } from './api';
 import type { Card, CardDraw } from './types';
 
 export const cardKeys = {
   deck: ['cards', 'deck'] as const,
   card: (id: string) => ['cards', 'card', id] as const,
   today: ['cards', 'today'] as const,
+  history: ['cards', 'history'] as const,
 };
 
 /** Retry network trouble, never a card that is gone or a lost session. */
@@ -64,13 +65,33 @@ export function useDrawCard() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (cardId: string) => drawCard(cardId),
-    onSuccess: (draw: CardDraw) => client.setQueryData(cardKeys.today, draw),
+    onSuccess: (draw: CardDraw) => {
+      client.setQueryData(cardKeys.today, draw);
+      void client.invalidateQueries({ queryKey: cardKeys.history });
+    },
   });
 }
 
 /** Opens the CLAUDIA AI reading of a draw (see `startReading`). */
 export function useStartReading() {
-  return useMutation({ mutationFn: (drawId: string) => startReading(drawId) });
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (drawId: string) => startReading(drawId),
+    // The draw now has its conversation: the history shows it as read.
+    onSuccess: () => void client.invalidateQueries({ queryKey: cardKeys.history }),
+  });
+}
+
+/** The user's draw history, newest first, 30 at a time ("Historie výkladů"). */
+export function useCardHistory() {
+  return useInfiniteQuery({
+    queryKey: cardKeys.history,
+    queryFn: ({ pageParam }) => listDraws(pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    staleTime: 60_000,
+    retry,
+  });
 }
 
 /** Fisher–Yates over a copy, so the deck keeps its order. */

@@ -344,6 +344,14 @@ export const en: Dictionary = {
     backToCards: 'Back to the cards',
     // DRAFT (16 Nov): the CLAUDIA AI reading of a drawn card.
     drawAgainTester: 'Draw another card (test)',
+    // DRAFT (16 Nov): draw history on the profile.
+    historyOpen: 'My drawn cards',
+    historyRead: 'Reading from CLAUDIA AI',
+    historyNotRead: 'No reading',
+    historyGone: 'This card is no longer available',
+    historyEmptyTitle: 'No cards here yet',
+    historyEmptyMessage: 'Every card you draw, and its reading, will show here.',
+    historyLoadFailed: 'The history could not be loaded',
     readingOpener: 'I want my reading for the card {name}.',
     readingOpenerPlain: "I want my reading for today's card.",
     readingTitle: 'Card reading',
@@ -351,7 +359,6 @@ export const en: Dictionary = {
     readingAiPaused: 'CLAUDIA AI is paused for you. Readings will work again once you turn it back on in settings.',
     readingOffline: 'This needs a connection. Try again once you are online.',
     readingFailed: 'The reading could not be opened. Please try again.',
-    descriptionPending: 'This guide’s description is coming soon.',
   },
 
   profile: {
@@ -431,6 +438,8 @@ export const en: Dictionary = {
     privacy: 'Privacy Policy',
     terms: 'Terms of Use',
     aiDisclosure: 'About CLAUDIA AI',
+    // DRAFT (16 Nov): until the lawyer-reviewed texts arrive.
+    pending: 'We are finishing the text of this document. It will be here soon.',
     exportData: 'Export my data',
     deleteAccount: 'Delete my account',
     withdrawConsent: 'Withdraw consent',

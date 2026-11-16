@@ -35,7 +35,8 @@ const ART_MIN = 136;
 const ART_MAX = 220;
 
 export default function CardScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `draw` comes from the draw history: a reading of that earlier draw.
+  const { id, draw } = useLocalSearchParams<{ id: string; draw?: string }>();
   const { t } = useI18n();
   const router = useRouter();
   const card = useCard(id);
@@ -50,10 +51,10 @@ export default function CardScreen() {
   const reading = useStartReading();
   const [readingProblem, setReadingProblem] = useState<string | null>(null);
   const hideReadingProblem = useCallback(() => setReadingProblem(null), []);
-  const drawId = today.data && today.data.cardId === id ? today.data.id : null;
+  const drawId = draw ?? (today.data && today.data.cardId === id ? today.data.id : null);
 
   const askReading = () => {
-    if (reading.isPending || today.isPending || !card.data) return;
+    if (reading.isPending || (!draw && today.isPending) || !card.data) return;
     if (!drawId) {
       setReadingProblem(t('cards.readingTodayOnly'));
       return;
