@@ -14,6 +14,8 @@ import {
 
 import { LinearGradient } from 'expo-linear-gradient';
 
+import { useSession } from '../../../auth';
+
 import {
   Dialog,
   EmptyState,
@@ -23,6 +25,7 @@ import {
   OfflineState,
   Screen,
   Text,
+  TextButton,
   Title,
   TopBar,
   useHeaderInset,
@@ -44,6 +47,9 @@ import {
  * face down in a shuffled grid and one tap draws it. After the draw, the screen
  * shows today's card until the day turns in Prague. The server keeps it to one
  * card a day (`draw_card`), so a second phone or a reinstall gets the same card.
+ *
+ * Tester accounts (ops.set_tester) may draw again the same day, to try readings
+ * on more cards: "Vytáhnout další kartu" shows the deck again.
  */
 
 const GRID_TOP = 49;
@@ -65,6 +71,9 @@ export default function Cards() {
   const draw = useDrawCard();
   const ids = useShuffledIds(deck.data);
   const [drawFailed, setDrawFailed] = useState(false);
+  const { tester } = useSession();
+  /** A tester asked for another card today: show the deck again. */
+  const [again, setAgain] = useState(false);
 
   const [width, setWidth] = useState(0);
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.floor(e.nativeEvent.layout.width));
@@ -109,7 +118,10 @@ export default function Cards() {
       if (draw.isPending) return;
       draw.mutate(id, {
         // The answer may be a card drawn earlier today (another phone): open that one.
-        onSuccess: (d) => (d.cardId ? openCard(d.cardId) : undefined),
+        onSuccess: (d) => {
+          setAgain(false);
+          if (d.cardId) openCard(d.cardId);
+        },
         onError: (error) => {
           // A card unpublished since the deck loaded: load the deck again and let the user pick anew.
           if (error instanceof CardsError && error.kind === 'notFound') void deck.refetch();
@@ -130,7 +142,7 @@ export default function Cards() {
 
   // Today's card, once drawn ------------------------------------------------------------
   const drawn = today.data;
-  if (drawn?.cardId) {
+  if (drawn?.cardId && !(tester && again)) {
     const todayCard = deck.data?.find((c) => c.id === drawn.cardId);
     const cardId = drawn.cardId;
     return (
@@ -151,6 +163,7 @@ export default function Cards() {
             {t('cards.nextTomorrow')}
           </Text>
           <LiquidButton title={t('cards.openCard')} onPress={() => openCard(cardId)} />
+          {tester ? <TextButton title={t('cards.drawAgainTester')} onPress={() => setAgain(true)} /> : null}
         </View>
       </Screen>
     );
