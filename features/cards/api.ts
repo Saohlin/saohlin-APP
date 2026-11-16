@@ -6,7 +6,7 @@
  * Failures are thrown as `CardsError`, with a kind a screen can act on.
  */
 import { supabase } from '../../lib/supabase';
-import type { Card, CardDraw, CardRow } from './types';
+import type { Card, CardDraw, CardReading, CardRow } from './types';
 
 const CARD_COLUMNS = 'id, position, name, keywords, quote, message, step, mantra, art_path, updated_at';
 
@@ -98,4 +98,17 @@ export async function getTodayDraw(): Promise<CardDraw | null> {
  */
 export function drawCard(cardId: string): Promise<CardDraw> {
   return run<CardDraw>(() => supabase.rpc('draw_card', { p_card_id: cardId }));
+}
+
+/**
+ * "Chci svůj výklad od CLAUDIA AI": opens (or reopens) the conversation about
+ * a draw. The card's meaning stays on the server; the app sends no card text.
+ * A refused reading (AI paused, no replies left) changes nothing.
+ */
+export async function startReading(drawId: string): Promise<CardReading> {
+  const res = await run<{ kind: 'ok'; conversationId: string } | { kind: 'limit'; code: string }>(() =>
+    supabase.rpc('card_reading', { p_draw_id: drawId }),
+  );
+  if (res.kind === 'ok') return res;
+  return { kind: 'limit', code: res.code === 'PAYWALL' ? 'PAYWALL' : 'AI_PAUSED' };
 }

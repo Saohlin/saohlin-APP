@@ -342,6 +342,15 @@ export const en: Dictionary = {
     notFoundTitle: 'This card is no longer available',
     notFoundMessage: 'Go back to the cards and draw another one.',
     backToCards: 'Back to the cards',
+    // DRAFT (16 Nov): the CLAUDIA AI reading of a drawn card.
+    drawAgainTester: 'Draw another card (test)',
+    readingOpener: 'I want my reading for the card {name}.',
+    readingOpenerPlain: "I want my reading for today's card.",
+    readingTitle: 'Card reading',
+    readingTodayOnly: 'The CLAUDIA AI reading is for your card of the day. Draw it in Card reading.',
+    readingAiPaused: 'CLAUDIA AI is paused for you. Readings will work again once you turn it back on in settings.',
+    readingOffline: 'This needs a connection. Try again once you are online.',
+    readingFailed: 'The reading could not be opened. Please try again.',
     descriptionPending: 'This guide’s description is coming soon.',
   },
 

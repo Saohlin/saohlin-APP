@@ -55,3 +55,8 @@ export type CardDraw = {
   /** False when the user had already drawn today and got that card back. */
   isNew: boolean;
 };
+
+/** Answer of `card_reading`: the conversation to open, or why the reading cannot start. */
+export type CardReading =
+  | { kind: 'ok'; conversationId: string }
+  | { kind: 'limit'; code: 'AI_PAUSED' | 'PAYWALL' };

@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 
-import { CardsError, drawCard, getCard, getTodayDraw, listPublishedCards } from './api';
+import { CardsError, drawCard, getCard, getTodayDraw, listPublishedCards, startReading } from './api';
 import type { Card, CardDraw } from './types';
 
 export const cardKeys = {
@@ -66,6 +66,11 @@ export function useDrawCard() {
     mutationFn: (cardId: string) => drawCard(cardId),
     onSuccess: (draw: CardDraw) => client.setQueryData(cardKeys.today, draw),
   });
+}
+
+/** Opens the CLAUDIA AI reading of a draw (see `startReading`). */
+export function useStartReading() {
+  return useMutation({ mutationFn: (drawId: string) => startReading(drawId) });
 }
 
 /** Fisher–Yates over a copy, so the deck keeps its order. */

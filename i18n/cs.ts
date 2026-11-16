@@ -353,6 +353,15 @@ export const cs = {
     notFoundTitle: 'Tato karta už není dostupná',
     notFoundMessage: 'Vrať se ke kartám a vytáhni si jinou.',
     backToCards: 'Zpět ke kartám',
+    // DRAFT (16 Nov): the CLAUDIA AI reading of a drawn card.
+    drawAgainTester: 'Vytáhnout další kartu (test)',
+    readingOpener: 'Chci svůj výklad ke kartě {name}.',
+    readingOpenerPlain: 'Chci svůj výklad k dnešní kartě.',
+    readingTitle: 'Výklad karty',
+    readingTodayOnly: 'Výklad od CLAUDIA AI je ke tvé dnešní kartě. Vytáhni si ji v sekci Výklad karet.',
+    readingAiPaused: 'CLAUDIA AI máš teď pozastavenou. Výklad půjde, až ji v nastavení zase zapneš.',
+    readingOffline: 'Bez připojení to nejde. Zkus to znovu, až budeš online.',
+    readingFailed: 'Výklad se nepodařilo otevřít. Zkus to prosím znovu.',
     // Placeholder until the final guide descriptions arrive.
     descriptionPending: 'Popis tohoto průvodce doplníme už brzy.',
   },

@@ -58,6 +58,10 @@ const MAX_MESSAGE_CHARS = 4000;
  * answers the entry without them having to type. The entry itself is never
  * sent from here; the server reads it.
  *
+ * `?opener=card&card=<name>` arrives the same way from a drawn card
+ * ("Chci svůj výklad od CLAUDIA AI"): the request for the reading is sent
+ * for the user, and the server adds the card and its meaning.
+ *
  * A long press on a message offers "save to journal": the server copies the
  * stored message, so no text travels back from the phone.
  */
@@ -65,7 +69,7 @@ export default function Chat() {
   const { t } = useI18n();
   const router = useRouter();
   const navigation = useNavigation();
-  const { c, opener } = useLocalSearchParams<{ c?: string; opener?: string }>();
+  const { c, opener, card: cardName } = useLocalSearchParams<{ c?: string; opener?: string; card?: string }>();
   const { profile, entitlement, refresh, tester, session } = useSession();
 
   const [draft, setDraft] = useState('');
@@ -205,14 +209,19 @@ export default function Chat() {
   // A conversation just opened on a shared entry: say the first line once.
   const openerSent = useRef<string | null>(null);
   useEffect(() => {
-    if (opener !== 'journal' || !c || openerSent.current === c) return;
+    if ((opener !== 'journal' && opener !== 'card') || !c || openerSent.current === c) return;
     if (state.conversationId !== c || state.loading || chat.busy) return;
     openerSent.current = c;
-    router.setParams({ opener: undefined });
-    const onEntry = state.messages.some((m) => m.eventKind === 'journal_shared');
+    router.setParams({ opener: undefined, card: undefined });
     const spoken = state.messages.some((m) => m.role === 'user');
-    if (onEntry && !spoken && chat.send(t('journal.shareOpener'))) atBottom.current = true;
-  }, [opener, c, state.conversationId, state.loading, state.messages, chat, router, t]);
+    if (spoken) return;
+    const line =
+      opener === 'journal'
+        ? state.messages.some((m) => m.eventKind === 'journal_shared') && t('journal.shareOpener')
+        : state.messages.some((m) => m.eventKind === 'guide_drawn') &&
+          (cardName ? t('cards.readingOpener', { name: cardName }) : t('cards.readingOpenerPlain'));
+    if (line && chat.send(line)) atBottom.current = true;
+  }, [opener, cardName, c, state.conversationId, state.loading, state.messages, chat, router, t]);
 
   // One id per message, kept across retries: saving the same message twice is one entry.
   const saveIds = useRef(new Map<string, string>());

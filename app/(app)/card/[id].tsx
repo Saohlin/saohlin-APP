@@ -16,7 +16,7 @@ import {
 } from '../../../components/ui';
 import { CardsError } from '../../../features/cards/api';
 import { CardArt } from '../../../features/cards/components/CardArt';
-import { useCard } from '../../../features/cards/hooks';
+import { useCard, useStartReading, useTodayDraw } from '../../../features/cards/hooks';
 import type { Card } from '../../../features/cards/types';
 import { useI18n } from '../../../i18n';
 import { type as typeScale, useTheme } from '../../../theme';
@@ -39,9 +39,42 @@ export default function CardScreen() {
   const { t } = useI18n();
   const router = useRouter();
   const card = useCard(id);
-  // The bookmark (waiting for Claudia) and the reading (phase 2) are not built yet: both say so.
+  // The bookmark (waiting for Claudia) is not built yet: it says so.
   const [notice, setNotice] = useState(false);
   const hideNotice = useCallback(() => setNotice(false), []);
+
+  // "Chci svůj výklad od CLAUDIA AI": the reading belongs to today's draw. The
+  // server opens (or reopens) its conversation; the chat then asks for the
+  // reading in the user's name, and CLAUDIA AI answers with the card's meaning.
+  const today = useTodayDraw();
+  const reading = useStartReading();
+  const [readingProblem, setReadingProblem] = useState<string | null>(null);
+  const hideReadingProblem = useCallback(() => setReadingProblem(null), []);
+  const drawId = today.data && today.data.cardId === id ? today.data.id : null;
+
+  const askReading = () => {
+    if (reading.isPending || today.isPending || !card.data) return;
+    if (!drawId) {
+      setReadingProblem(t('cards.readingTodayOnly'));
+      return;
+    }
+    const name = card.data.name;
+    reading.mutate(drawId, {
+      onSuccess: (res) => {
+        if (res.kind === 'ok') {
+          router.dismissTo({ pathname: '/chat', params: { c: res.conversationId, opener: 'card', card: name } });
+        } else if (res.code === 'PAYWALL') {
+          router.push('/paywall');
+        } else {
+          setReadingProblem(t('cards.readingAiPaused'));
+        }
+      },
+      onError: (error) => {
+        const kind = error instanceof CardsError ? error.kind : 'unknown';
+        setReadingProblem(t(kind === 'offline' ? 'cards.readingOffline' : 'cards.readingFailed'));
+      },
+    });
+  };
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/cards'));
   const header = (
@@ -88,7 +121,8 @@ export default function CardScreen() {
         card.data ? (
           <LiquidButton
             title={t('cards.wantReading')}
-            onPress={() => setNotice(true)}
+            onPress={askReading}
+            loading={reading.isPending}
             accessory={<ReadingArrow />}
             labelStyle={{ ...typeScale.cardButton, lineHeight: undefined }}
           />
@@ -104,6 +138,15 @@ export default function CardScreen() {
         message={t('common.inProgress')}
         confirmLabel={t('common.understood')}
         onConfirm={hideNotice}
+      />
+      <Dialog
+        single
+        visible={readingProblem !== null}
+        onClose={hideReadingProblem}
+        title={t('cards.readingTitle')}
+        message={readingProblem ?? ''}
+        confirmLabel={t('common.understood')}
+        onConfirm={hideReadingProblem}
       />
     </Screen>
   );
