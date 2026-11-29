@@ -471,6 +471,16 @@ export const cs = {
     noCommitment: 'Žádný závazek.',
     includes: 'Co ti členství dává',
     renewNote: 'Obnovuje se automaticky každý měsíc. Zrušit můžeš kdykoli.',
+    // DRAFT: subscribe-first screen and purchase messages (no free trial, 24 Nov 2026).
+    gateTitle: 'Vítej v SAOHLIN',
+    gateMessage: 'CLAUDIA AI tě bude poznávat krok za krokem. Členstvím si otevřeš celou aplikaci.',
+    renewNoteWithPrice:
+      'Předplatné {price} měsíčně se obnovuje automaticky. Zrušit ho můžeš kdykoli v nastavení předplatného v App Store nebo Google Play.',
+    purchaseFailed: 'Nákup se nepodařilo dokončit. Zkus to prosím znovu.',
+    purchasePending: 'Platba čeká na potvrzení. Jakmile projde, otevři aplikaci znovu.',
+    restoreNone: 'K tvému účtu v obchodě jsme nenašli žádné aktivní členství.',
+    restoreFailed: 'Obnovení nákupu se nepodařilo. Zkus to prosím znovu.',
+    notAvailable: 'Nákup členství bude dostupný už brzy.',
   },
 
   legal: {
@@ -484,6 +494,10 @@ export const cs = {
     privacyShort: 'Soukromí',
     membershipShort: 'Členství',
     exportData: 'Exportovat moje data',
+    // DRAFT: GDPR export messages.
+    exportPreparing: 'Připravuji tvoje data…',
+    exportRateLimited: 'Export jsi právě vytvořila. Další půjde za minutu.',
+    exportFailed: 'Export se teď nepodařil. Zkus to prosím znovu.',
     deleteAccount: 'Smazat můj účet',
     withdrawConsent: 'Odvolat souhlas',
     deleteAccountTitle: 'Opravdu smazat účet?',

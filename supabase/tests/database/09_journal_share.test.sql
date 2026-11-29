@@ -1,4 +1,6 @@
 begin;
+-- The trial counter is off at launch (20261129100000_subscriptions) but kept; these tests cover it.
+update public.app_config set value = '5' where key = 'trial.total_replies';
 select plan(62);
 
 -- f1 writes and shares; f2 is the stranger. f1 is a member, f2 is on the trial.
@@ -421,6 +423,8 @@ select ok(
    where n.nspname in ('public', 'private', 'ops') and p.prosrc like '%body_enc%'
      and p.proname not in ('journal_full', 'journal_save', 'journal_save_message', 'journal_search',
                            'turn_context', 'journal_job_context',
+                           -- the user's own GDPR export (20261129120000_data_export)
+                           'export_my_data',
                            -- feedback.body_enc, a different table's column of the same name
                            'send_feedback', 'claim_feedback')),
   'only the listed functions ever read or write an entry''s body');

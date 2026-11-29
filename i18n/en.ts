@@ -455,6 +455,16 @@ export const en: Dictionary = {
     billingProblemMessage: 'Check your payment method so you do not lose access.',
     noCommitment: 'No commitment.',
     includes: 'What membership gives you',
+    // DRAFT: subscribe-first screen and purchase messages (no free trial, 24 Nov 2026).
+    gateTitle: 'Welcome to SAOHLIN',
+    gateMessage: 'CLAUDIA AI will get to know you step by step. Membership opens the whole app.',
+    renewNoteWithPrice:
+      'The {price} monthly subscription renews automatically. You can cancel it any time in your App Store or Google Play subscription settings.',
+    purchaseFailed: 'The purchase could not be completed. Please try again.',
+    purchasePending: 'The payment is waiting for approval. Once it goes through, open the app again.',
+    restoreNone: 'We found no active membership for your store account.',
+    restoreFailed: 'Restoring the purchase did not work. Please try again.',
+    notAvailable: 'Buying a membership will be available soon.',
     renewNote: 'Renews automatically each month. Cancel anytime.',
   },
 
@@ -467,6 +477,10 @@ export const en: Dictionary = {
     privacyShort: 'Privacy',
     membershipShort: 'Membership',
     exportData: 'Export my data',
+    // DRAFT: GDPR export messages.
+    exportPreparing: 'Preparing your data…',
+    exportRateLimited: 'You just made an export. The next one is possible in a minute.',
+    exportFailed: 'The export did not work right now. Please try again.',
     deleteAccount: 'Delete my account',
     withdrawConsent: 'Withdraw consent',
     deleteAccountTitle: 'Delete your account?',

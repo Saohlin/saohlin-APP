@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { exportMyData } from '../../../lib/dataExport';
 import { useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -107,6 +108,16 @@ export default function Settings() {
   const { locked } = useTheme();
   const { session, settings, updateSettings, signOut, deleteAccount } = useSession();
   const [confirm, setConfirm] = useState<'signOut' | 'delete' | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportNote, setExportNote] = useState<'exportRateLimited' | 'exportFailed' | null>(null);
+  const onExport = async () => {
+    setExportNote(null);
+    setExporting(true);
+    const outcome = await exportMyData(t('legal.exportData'));
+    setExporting(false);
+    if (outcome === 'rateLimited') setExportNote('exportRateLimited');
+    else if (outcome === 'failed') setExportNote('exportFailed');
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -172,8 +183,16 @@ export default function Settings() {
         <LinkRow icon="journal" title={t('legal.terms')} onPress={() => openLegal('terms')} />
         <LinkRow icon="shield" title={t('legal.privacy')} onPress={() => openLegal('privacy')} />
         <LinkRow icon="star" title={t('legal.membership')} onPress={() => openLegal('membership')} />
-        <LinkRow icon="info" title={t('legal.aiDisclosure')} onPress={() => openLegal('ai')} last />
+        <LinkRow icon="info" title={t('legal.aiDisclosure')} onPress={() => openLegal('ai')} />
+        {/* GDPR Art. 15 and 20: everything kept about the user, as a file to keep. */}
+        <LinkRow icon="download" title={t('legal.exportData')} disabled={exporting} onPress={() => void onExport()} last />
       </Group>
+
+      {exporting || exportNote ? (
+        <Text variant="micro" tone={exportNote ? 'error' : 'tertiary'} center className="pt-xs">
+          {exportNote ? t(`legal.${exportNote}`) : t('legal.exportPreparing')}
+        </Text>
+      ) : null}
 
       <SectionHeader title={t('settings.account')} className="pt-lg" />
       <Group>
