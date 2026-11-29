@@ -82,8 +82,9 @@ select ok(
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'admin\_%' and p.proname not like 'admin\_cards\_%'
-     and p.proname not like 'admin\_kb\_%' and p.proname <> 'admin_dashboard'),
-  4, 'four admin testing functions exist (card and knowledge base functions are counted in 12 and 15)');
+     and p.proname not like 'admin\_kb\_%' and p.proname <> 'admin_dashboard'
+     and p.proname not like 'admin\_texts\_%'),
+  4, 'four admin testing functions exist (card, knowledge base and text functions are counted in 12, 15 and 21)');
 
 select ok(
   not has_function_privilege('service_role', 'ops.set_tester(text, boolean)', 'execute')

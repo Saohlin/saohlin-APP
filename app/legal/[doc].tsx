@@ -1,8 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useMemo } from 'react';
 import { Linking, View } from 'react-native';
 
 import { Screen, Text, Title, TopBar } from '../../components/ui';
 import { LEGAL_DOCUMENTS, LEGAL_EMAIL, isLegalDocId, type LegalBlock } from '../../lib/legalDocuments';
+import { legalFromText } from '../../lib/legalText';
+import { useTextOverrides } from '../../lib/texts';
 
 /**
  * One Legal & Privacy page: Terms, Privacy (GDPR), Membership & refunds, About
@@ -12,7 +15,10 @@ import { LEGAL_DOCUMENTS, LEGAL_EMAIL, isLegalDocId, type LegalBlock } from '../
 export default function LegalDoc() {
   const router = useRouter();
   const { doc } = useLocalSearchParams<{ doc: string }>();
-  const page = LEGAL_DOCUMENTS[isLegalDocId(doc) ? doc : 'terms'];
+  const id = isLegalDocId(doc) ? doc : 'terms';
+  // Claudia can change a document in the admin panel (Texts); the shipped one is the fallback.
+  const edited = useTextOverrides().cs[`legal:${id}`];
+  const page = useMemo(() => (edited && legalFromText(id, edited)) || LEGAL_DOCUMENTS[id], [edited, id]);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (

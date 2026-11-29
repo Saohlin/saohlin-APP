@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+
+import { startTexts, useTextOverrides } from '../lib/texts';
 
 import { cs, type Dictionary } from './cs';
 import { en } from './en';
@@ -44,6 +46,9 @@ export function I18nProvider({
   language?: Language;
 }) {
   const [lang, setLangState] = useState<Language>(language ?? DEFAULT_LANGUAGE);
+  // Texts changed in the admin panel (lib/texts.ts), on top of the shipped ones.
+  const overrides = useTextOverrides();
+  useEffect(() => startTexts(), []);
 
   const setLang = useCallback((next: Language) => {
     if (!LANGUAGE_SWITCH_VISIBLE) {
@@ -62,8 +67,12 @@ export function I18nProvider({
   const value = useMemo<I18n>(() => {
     const dict = DICTS[lang];
 
-    /** Czech is the source language and the fallback. */
-    const lookup = (path: string): unknown => walk(dict, path) ?? walk(cs, path);
+    /**
+     * A change made in the admin panel wins; then the shipped text. Czech is the
+     * source language and the fallback.
+     */
+    const lookup = (path: string): unknown =>
+      overrides[lang][path] ?? walk(dict, path) ?? overrides.cs[path] ?? walk(cs, path);
 
     const t: I18n['t'] = (path, vars) => {
       const found = lookup(path);
@@ -81,7 +90,8 @@ export function I18nProvider({
         return path;
       }
       const category = pluralFor(lang)(count);
-      const template = found[category] ?? found.other;
+      const own = overrides[lang][`${path}.${category}`] ?? overrides[lang][`${path}.other`];
+      const template = own ?? found[category] ?? found.other;
       return interpolate(template, { count, ...vars });
     };
 
@@ -96,7 +106,7 @@ export function I18nProvider({
           .format(typeof d === 'number' ? new Date(d) : d),
       formatNumber: (n, opts) => new Intl.NumberFormat(LOCALES[lang], opts).format(n),
     };
-  }, [lang, setLang]);
+  }, [lang, setLang, overrides]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

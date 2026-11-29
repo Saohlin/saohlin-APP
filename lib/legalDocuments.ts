@@ -8,8 +8,9 @@
  * the Czech and Slovak markets. Bundled with the app, so the pages open offline and
  * before an account exists (registration and the paywall link here too).
  *
- * To change a text: edit it here and make a new build. (Moving the texts to the
- * database later would let her change them without a build.)
+ * Claudia can change them in the admin panel (Texts > legal:...); the app shows
+ * her version (lib/legalText.ts) and falls back to these. After changing them
+ * here, run supabase/tests/export/texts_catalog.ts so the admin panel has them.
  */
 
 export type LegalDocId = 'terms' | 'privacy' | 'membership' | 'ai';

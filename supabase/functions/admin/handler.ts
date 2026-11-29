@@ -484,6 +484,55 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /** Database errors to HTTP, by the codes the admin functions raise. Never passes on the message. */
+// App texts (Claudia, 24 Nov 2026: edit the app's copy from the admin panel) -------
+
+export const TEXT_LOCALES = ["cs", "en"] as const;
+/** Longest text, as in the app_texts table (the legal documents are the long ones). */
+export const TEXT_MAX = 30_000;
+/** An i18n path ("membership.gateTitle", plural forms "x.y.one") or one of the legal documents. */
+const TEXT_KEY = /^([a-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+){1,5}|legal:(terms|privacy|membership|ai))$/;
+
+function textKey(v: unknown): string {
+  if (typeof v !== "string" || !TEXT_KEY.test(v)) throw new Invalid();
+  return v;
+}
+
+/** The catalogue from scripts/texts-catalog.ts: every shipped text, both languages. */
+function catalogRows(v: unknown): { key: string; locale: string; value: string }[] {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 5000) throw new Invalid();
+  return v.map((r) => {
+    if (typeof r !== "object" || r === null) throw new Invalid();
+    const row = r as Payload;
+    const value = text(row.value, TEXT_MAX);
+    if (value === null) throw new Invalid();
+    return { key: textKey(row.key), locale: oneOf(row.locale, TEXT_LOCALES, false)!, value };
+  });
+}
+
+Object.assign(ACTIONS, {
+  "texts.list": (admin: string, p: Payload): Call => ({
+    fn: "admin_texts_list",
+    args: { p_admin: admin, p_locale: oneOf(p.locale, TEXT_LOCALES, false) },
+  }),
+  "texts.save": (admin: string, p: Payload): Call => ({
+    fn: "admin_texts_save",
+    args: {
+      p_admin: admin,
+      p_key: textKey(p.key),
+      p_locale: oneOf(p.locale, TEXT_LOCALES, false),
+      p_value: required(p.value, TEXT_MAX),
+    },
+  }),
+  "texts.reset": (admin: string, p: Payload): Call => ({
+    fn: "admin_texts_reset",
+    args: { p_admin: admin, p_key: textKey(p.key), p_locale: oneOf(p.locale, TEXT_LOCALES, false) },
+  }),
+  "texts.catalog": (admin: string, p: Payload): Call => ({
+    fn: "admin_texts_catalog",
+    args: { p_admin: admin, p_rows: catalogRows(p.rows) },
+  }),
+});
+
 function fromDb(error: NonNullable<DbError>): Response {
   const code = error.code ?? "";
   const msg = error.message ?? "";
@@ -492,6 +541,8 @@ function fromDb(error: NonNullable<DbError>): Response {
   if (code === "22023" || code === "23514" || msg === "INVALID_INPUT") return json(400, { code: "INVALID_INPUT" });
   if (msg === "NO_ART") return json(409, { code: "NO_ART" });
   if (msg === "PROTECTED") return json(409, { code: "PROTECTED" });
+  // A changed text must keep the shipped text's {placeholders}.
+  if (msg === "PLACEHOLDERS") return json(409, { code: "PLACEHOLDERS" });
   return json(500, { code: "INTERNAL" });
 }
 
