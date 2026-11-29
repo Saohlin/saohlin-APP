@@ -101,9 +101,17 @@ export function Screen({
   // (the chat, the journal editor) keeps it above the keyboard: there is nowhere to scroll to.
   const footerInScroll = scroll && keyboardUp && !!footer;
   const pinned = !!header && pinHeader;
-  const top = pinned && headerInset ? { paddingTop: inset } : undefined;
+  // A scrolling screen with nothing pinned below runs to the bottom edge too, so
+  // content scrolls under the home indicator instead of being cut off at a hard
+  // line above it; the inset becomes padding at the end of the content instead.
+  const runsToBottom = scroll && !footer && edges.includes('bottom');
+  const contentInsets = {
+    ...(pinned && headerInset ? { paddingTop: inset } : null),
+    ...(runsToBottom ? { paddingBottom: insets.bottom + (padded ? space.lg : 0) } : null),
+  };
+  const top = Object.keys(contentInsets).length ? contentInsets : undefined;
   // With a pinned header the screen runs to the top edge, so content can pass under the bar.
-  const safeEdges = pinned ? edges.filter((e) => e !== 'top') : edges;
+  const safeEdges = edges.filter((e) => !(e === 'top' && pinned) && !(e === 'bottom' && runsToBottom));
 
   const Inner = scroll ? ScrollView : View;
   const innerProps = scroll

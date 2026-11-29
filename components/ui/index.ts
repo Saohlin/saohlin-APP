@@ -35,7 +35,7 @@ export {
 } from './States';
 
 export { ProgressBar, StepBar, StepDots, TrialCounter } from './Progress';
-export { ChatBubble, ChatComposer, TypingIndicator, type Sender } from './Chat';
+export { ChatBubble, ChatComposer, DictationBar, VoiceRecorder, TypingIndicator, type Sender } from './Chat';
 export { AnswerMarks } from './AnswerMarks';
 export { CrisisCard, MessageFailed, type CrisisLine } from './ChatStates';
 export { WeekStrip } from './Week';

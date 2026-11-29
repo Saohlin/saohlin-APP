@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { AccessibilityInfo, Linking, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
 import { useSession } from '../../../auth';
 import { SharedEntryCard } from '../../../components/journal';
@@ -11,6 +11,8 @@ import {
   ChatComposer,
   CrisisCard,
   Dialog,
+  DictationBar,
+  VoiceRecorder,
   InlineMessage,
   LimitReachedState,
   ListRow,
@@ -28,8 +30,9 @@ import {
   type CrisisLine,
   type Tone,
 } from '../../../components/ui';
-import { useI18n } from '../../../i18n';
+import { useI18n, type Dictionary, type Path } from '../../../i18n';
 import { crisisResources } from '../../../lib/api/chat';
+import { sttAvailable } from '../../../lib/api/stt';
 import { JournalError, saveMessage } from '../../../lib/api/journal';
 import { copyText } from '../../../lib/clipboard';
 import type { Notice, UiMessage } from '../../../lib/chat/reducer';
@@ -39,6 +42,7 @@ import { limitCopy } from '../../../lib/journal/copy';
 import { journalStore } from '../../../lib/journal/store';
 import { MAX_NOTE_CHARS } from '../../../lib/api/marks';
 import { useAnswerMarks } from '../../../lib/chat/useAnswerMarks';
+import { dictationInstalled, MAX_SECONDS, useDictation, WARN_BEFORE_SECONDS, type DictationProblem } from '../../../lib/chat/useDictation';
 
 /** The thinking copy changes after this long without a first sentence. */
 const THINKING_LONG_MS = 4000;
@@ -46,6 +50,24 @@ const THINKING_LONG_MS = 4000;
 const FOLLOW_SLACK = 80;
 /** The server rejects longer messages (limits.message_max_chars). */
 const MAX_MESSAGE_CHARS = 4000;
+/** A dictated message may be longer (limits.voice_message_max_chars): ten minutes of speech. */
+const MAX_VOICE_MESSAGE_CHARS = 10000;
+
+/** What to tell the user when a voice message did not become text. `denied` has its own dialog. */
+const VOICE_PROBLEM: Partial<Record<DictationProblem, Path<Dictionary>>> = {
+  tooShort: 'chat.voiceTooShort',
+  NO_SPEECH: 'chat.voiceNoSpeech',
+  STT_FAILED: 'chat.voiceFailed',
+  INVALID_INPUT: 'chat.voiceFailed',
+  UNAUTHENTICATED: 'chat.errorSession',
+  OFFLINE: 'chat.voiceOffline',
+  DAILY_LIMIT: 'chat.voiceDailyLimit',
+  TOO_LONG: 'chat.voiceTooLong',
+  NOT_AVAILABLE: 'chat.voiceUnavailable',
+  micFailed: 'chat.voiceMicFailed',
+  RATE_LIMITED: 'chat.voiceRateLimited',
+  AI_PAUSED: 'chat.voiceAiPaused',
+};
 
 /**
  * Chat with CLAUDIA AI (screens 12 to 22). The first reply is often a
@@ -93,6 +115,43 @@ export default function Chat() {
 
   const chat = useChat({ conversationId: c ?? null, onPaywall: () => router.push('/paywall') });
   const { state } = chat;
+
+  // Voice messages (docs/voice/VOICE_INPUT_PLAN.md): the text lands in the box,
+  // the user checks it and sends it. Off ("Připravujeme") until the server says
+  // this account may dictate (stt.access: testers first, then everyone).
+  const [voiceAvailable, setVoiceAvailable] = useState(false);
+  useEffect(() => {
+    // An app build without the recorder keeps "Připravujeme", whatever the account may do.
+    if (!dictationInstalled) return;
+    let live = true;
+    void sttAvailable().then((ok) => live && setVoiceAvailable(ok)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  /** The draft came (at least partly) from dictation: sent as `voice`, with the longer limit. */
+  const [voiceUsed, setVoiceUsed] = useState(false);
+  const dictation = useDictation((text) => {
+    setDraft((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text));
+    setVoiceUsed(true);
+  });
+  const [micDenied, setMicDenied] = useState(false);
+  const { problem: voiceProblem, dismissProblem } = dictation;
+  useEffect(() => {
+    if (!voiceProblem) return;
+    if (voiceProblem === 'denied') setMicDenied(true);
+    else {
+      const key = VOICE_PROBLEM[voiceProblem];
+      if (key) setToast({ tone: 'warning', message: t(key) });
+    }
+    // `interrupted` needs no message: the bar above the composer offers the saved recording.
+    if (voiceProblem !== 'interrupted') dismissProblem();
+  }, [voiceProblem, dismissProblem, t]);
+  const onMic = () => {
+    if (!voiceAvailable) return inProgress();
+    if (dictation.phase === 'recording') void dictation.stop();
+    else if (dictation.phase === 'idle') void dictation.start();
+  };
 
   // Testing mode (C6): finished answers carry the four marks on tester accounts.
   const answerIds = useMemo(
@@ -193,11 +252,15 @@ export default function Chat() {
   };
 
   const onSend = () => {
-    if (chat.send(draft)) {
+    if (chat.send(draft, voiceUsed ? 'voice' : 'text')) {
       setDraft('');
       atBottom.current = true;
     }
   };
+  // An emptied box starts over as a typed message.
+  useEffect(() => {
+    if (!draft.trim()) setVoiceUsed(false);
+  }, [draft]);
 
   // From the copy glyph under a reply: the glyph itself confirms, so no toast.
   const copyQuietly = (text: string) => void copyText(text);
@@ -265,14 +328,40 @@ export default function Chat() {
       avoidKeyboard
       footer={
         <View className="px-gutter">
-          <ChatComposer
-            value={draft}
-            onChangeText={setDraft}
-            onSend={onSend}
-            sendDisabled={chat.busy}
-            maxLength={MAX_MESSAGE_CHARS}
-            onMic={inProgress}
-          />
+          {dictation.phase === 'idle' ? (
+            <>
+              {/* Only a kept recording waiting for another try shows here now. */}
+              <DictationBar
+                phase="idle"
+                seconds={0}
+                maxSeconds={MAX_SECONDS}
+                warnBeforeSeconds={WARN_BEFORE_SECONDS}
+                hasPending={dictation.hasPending}
+                onCancel={() => void dictation.cancel()}
+                onRetry={dictation.retry}
+              />
+              <ChatComposer
+                value={draft}
+                onChangeText={setDraft}
+                onSend={onSend}
+                sendDisabled={chat.busy}
+                maxLength={voiceUsed ? MAX_VOICE_MESSAGE_CHARS : MAX_MESSAGE_CHARS}
+                onMic={onMic}
+              />
+            </>
+          ) : (
+            // While recording or transcribing, the recorder takes the composer's place.
+            // The draft stays in state and is back when it closes, with the new text added.
+            <VoiceRecorder
+              phase={dictation.phase}
+              seconds={dictation.seconds}
+              levels={dictation.levels}
+              maxSeconds={MAX_SECONDS}
+              warnBeforeSeconds={WARN_BEFORE_SECONDS}
+              onDone={() => void dictation.stop()}
+              onCancel={() => void dictation.cancel()}
+            />
+          )}
         </View>
       }
       // The chat keeps a plain header: no veil, and messages stop below it.
@@ -363,6 +452,18 @@ export default function Chat() {
       <View className="px-gutter">
         <Toast visible={!!toast} tone={toast?.tone} message={toast?.message ?? ''} onHide={hideToast} />
       </View>
+
+      <Dialog
+        visible={micDenied}
+        onClose={() => setMicDenied(false)}
+        title={t('chat.voiceDeniedTitle')}
+        message={t('chat.voiceDeniedMessage')}
+        confirmLabel={t('chat.voiceOpenSettings')}
+        onConfirm={() => {
+          setMicDenied(false);
+          void Linking.openSettings();
+        }}
+      />
 
       <Dialog
         single

@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 
-import { space, type as typeScale, useTheme } from '../../theme';
+import { radius, space, type as typeScale, useTheme } from '../../theme';
 import { IconButton } from './Button';
 import { Text } from './Text';
 import { cx } from './cx';
@@ -394,6 +394,234 @@ export function ChatComposer({
           dimWhenDisabled={false}
         />
       </View>
+    </View>
+  );
+}
+
+/** Height of a full waveform bar. */
+const WAVE_HEIGHT = 40;
+/** A silent bar still shows as a short tick, so the line never disappears. */
+const WAVE_MIN = 3;
+const DONE_SIZE = 48;
+
+/**
+ * Takes the composer's place while a voice message is recorded or turned into
+ * text: timer, a live waveform from the microphone level, discard on the left,
+ * Done on the right. Done stops and transcribes; the text then lands in the
+ * message box to check before sending (docs/voice/VOICE_INPUT_PLAN.md).
+ */
+export function VoiceRecorder({
+  phase,
+  seconds,
+  levels,
+  maxSeconds,
+  warnBeforeSeconds,
+  onDone,
+  onCancel,
+  className,
+}: {
+  phase: 'recording' | 'transcribing';
+  seconds: number;
+  /** 0..1, newest last. */
+  levels: number[];
+  maxSeconds: number;
+  warnBeforeSeconds: number;
+  onDone: () => void;
+  onCancel: () => void;
+  className?: string;
+}) {
+  const t = useT();
+  const { colors, shadow } = useTheme();
+  const pulse = useRef(new Animated.Value(1)).current;
+  const recording = phase === 'recording';
+
+  // Recording: the red dot blinks. Transcribing: the whole waveform breathes.
+  useEffect(() => {
+    pulse.setValue(1);
+    const low = recording ? 0.25 : 0.35;
+    const ms = recording ? 600 : 900;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: low, duration: ms, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: ms, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [recording, pulse]);
+
+  const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const left = Math.max(maxSeconds - seconds, 0);
+  const warn = recording && left <= warnBeforeSeconds;
+
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={[shadow.sm, GLASS_EDGE]}
+      className={cx('w-full overflow-hidden rounded-card bg-glass/glass px-md pb-sm pt-sm', className)}>
+      <LinearGradient
+        colors={SHEEN as unknown as [string, string, ...string[]]}
+        locations={SHEEN_STOPS as unknown as [number, number, ...number[]]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+
+      <View className="flex-row items-center gap-xs">
+        {recording ? (
+          <Animated.View style={{ opacity: pulse, backgroundColor: colors.errorFg }} className="h-[8px] w-[8px] rounded-pill" />
+        ) : null}
+        <Text variant="caption" tone="secondary" className="flex-1">
+          {recording ? t('chat.voiceListening') : t('chat.voiceTranscribing')}
+        </Text>
+        {recording ? (
+          <Text variant="bodyMedium" tone={warn ? 'strong' : 'default'} style={{ fontVariant: ['tabular-nums'] }}>
+            {warn ? t('chat.voiceTimeLeft', { time: clock(left) }) : clock(seconds)}
+          </Text>
+        ) : null}
+      </View>
+
+      <Animated.View
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        style={{ height: WAVE_HEIGHT, opacity: recording ? 1 : pulse }}
+        className="my-sm flex-row items-center justify-between">
+        {levels.map((level, i) => (
+          <View
+            key={i}
+            style={{
+              width: 3,
+              height: Math.max(WAVE_MIN, Math.round(level * WAVE_HEIGHT)),
+              borderRadius: radius.pill,
+              backgroundColor: colors.accent,
+              // Older samples fade a little towards the left edge.
+              opacity: 0.35 + 0.65 * ((i + 1) / levels.length),
+            }}
+          />
+        ))}
+      </Animated.View>
+
+      <View className="flex-row items-center justify-between">
+        <IconButton
+          variant="plain"
+          size={40}
+          iconSize={24}
+          iconColor={colors.textSecondary}
+          name="trash"
+          label={t('chat.voiceDiscard')}
+          onPress={() => {
+            haptic.tap();
+            onCancel();
+          }}
+          disabled={!recording}
+        />
+        <Text variant="micro" tone="tertiary" className="flex-1 px-xs text-center">
+          {recording ? t('chat.voiceReviewHint') : ' '}
+        </Text>
+        <IconButton
+          variant="accent"
+          size={DONE_SIZE}
+          iconSize={22}
+          name="check"
+          label={t('chat.voiceDone')}
+          onPress={() => {
+            haptic.tap();
+            onDone();
+          }}
+          disabled={!recording}
+        />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Above the composer while a voice message is recorded or turned into text,
+ * and when a recording is waiting for another try (docs/voice/VOICE_INPUT_PLAN.md).
+ */
+export function DictationBar({
+  phase,
+  seconds,
+  maxSeconds,
+  warnBeforeSeconds,
+  hasPending,
+  onCancel,
+  onRetry,
+  className,
+}: {
+  phase: 'idle' | 'recording' | 'transcribing';
+  seconds: number;
+  maxSeconds: number;
+  warnBeforeSeconds: number;
+  /** A recording kept for another try (interrupted, or the upload failed). */
+  hasPending: boolean;
+  onCancel: () => void;
+  onRetry: () => void;
+  className?: string;
+}) {
+  const t = useT();
+  const { colors, shadow } = useTheme();
+  const pulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (phase !== 'recording') return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 0.25, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [phase, pulse]);
+
+  if (phase === 'idle' && !hasPending) return null;
+
+  const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const left = maxSeconds - seconds;
+  const label =
+    phase === 'recording'
+      ? left <= warnBeforeSeconds
+        ? t('chat.voiceEndsIn', { time: clock(Math.max(left, 0)) })
+        : t('chat.voiceRecording', { time: clock(seconds) })
+      : phase === 'transcribing'
+        ? t('chat.voiceTranscribing')
+        : t('chat.voicePending');
+
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={[shadow.sm, GLASS_EDGE]}
+      className={cx('mb-xs flex-row items-center gap-xs rounded-card bg-glass/glass px-sm py-xxs', className)}>
+      {phase === 'recording' ? (
+        <Animated.View style={{ opacity: pulse, backgroundColor: colors.errorFg }} className="h-[8px] w-[8px] rounded-pill" />
+      ) : null}
+      <Text variant="caption" tone={phase === 'recording' && left <= warnBeforeSeconds ? 'strong' : 'secondary'} className="flex-1">
+        {label}
+      </Text>
+      {phase === 'idle' && hasPending ? (
+        <IconButton
+          variant="plain"
+          size={32}
+          iconSize={20}
+          iconColor={colors.accentStrong}
+          name="refresh"
+          label={t('chat.voiceRetry')}
+          onPress={onRetry}
+        />
+      ) : null}
+      {phase !== 'transcribing' ? (
+        <IconButton
+          variant="plain"
+          size={32}
+          iconSize={20}
+          iconColor={colors.textSecondary}
+          name="close"
+          label={t('chat.voiceDiscard')}
+          onPress={onCancel}
+        />
+      ) : null}
     </View>
   );
 }
