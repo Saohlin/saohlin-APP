@@ -1,4 +1,6 @@
 begin;
+-- The trial counter is off at launch (20261129100000_subscriptions) but kept; these tests cover it.
+update public.app_config set value = '5' where key = 'trial.total_replies';
 select plan(43);
 
 insert into auth.users (id, email, raw_user_meta_data) values

@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { View } from 'react-native';
+import { manageSubscription } from '../../../lib/payments';
+import { Pressable, View } from 'react-native';
 
 import { useSession } from '../../../auth';
 import {
@@ -161,7 +162,18 @@ export default function ProfileTab() {
           </View>
         </View>
         {/* On its own line under the text, across the full width of the card. */}
-        {member ? null : (
+        {member ? (
+          // Changing or cancelling happens in the store's own subscription page.
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => void manageSubscription()}
+            className="self-start py-xxs active:opacity-60">
+            <Text variant="caption" tone="accent" className="underline">
+              {t('membership.manage')}
+            </Text>
+          </Pressable>
+        ) : (
           <LiquidButton height={ACTION_H} title={t('membership.getStarted')} onPress={() => router.push('/paywall')} />
         )}
       </GlassCard>

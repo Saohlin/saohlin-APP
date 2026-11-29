@@ -63,6 +63,17 @@ export function RequireGuest({ children }: { children: ReactNode }) {
 }
 
 /**
+ * Subscribe first (Claudia, 24 Nov 2026: no free trial at launch). Inside the
+ * signed-in app, a user who is neither a member nor has free replies left is
+ * sent to /membership. Navigation only: the server refuses AI calls anyway.
+ */
+export function RequireMembership({ children }: { children: ReactNode }) {
+  const { entitlement } = useSession();
+  if (!entitlement.active && entitlement.trialRemaining <= 0) return <Redirect href="/membership" />;
+  return <>{children}</>;
+}
+
+/**
  * Paywall route gate. Decides what to show, never what to allow: entitlement is
  * checked on the server for every message. Never use this to guard data or AI calls.
  */

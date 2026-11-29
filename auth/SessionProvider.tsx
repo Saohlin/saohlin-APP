@@ -25,6 +25,7 @@ import { setHapticsEnabled } from '../lib/haptics';
 import { journalStore } from '../lib/journal/store';
 import { queryClient } from '../lib/queryClient';
 import { supabase } from '../lib/supabase';
+import { stopPayments } from '../lib/payments';
 import type {
   AuthStatus,
   DeeperAnswers,
@@ -312,6 +313,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await rememberPendingEmail(null);
     // Journal rows held in memory for the Deník screen go with the session.
     journalStore.own(null);
+    await stopPayments();
     await supabase.auth.signOut({ scope: 'local' });
   }, [rememberPendingEmail]);
 
@@ -446,6 +448,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     pending.current = {};
     setStagedProfile(null);
     await rememberPendingEmail(null);
+    await stopPayments();
     // The user no longer exists, so only the local session needs clearing.
     await supabase.auth.signOut({ scope: 'local' });
   }, [authSession, rememberPendingEmail]);

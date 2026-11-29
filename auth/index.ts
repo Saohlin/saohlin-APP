@@ -1,5 +1,6 @@
 export { SessionProvider, useSession } from './SessionProvider';
 export {
+  RequireMembership,
   HOME_FOR,
   RequireAuth,
   RequireGuest,

@@ -417,6 +417,12 @@ enabled = true
 # the user id only from it, and only reads a recording in that user's folder.
 verify_jwt = true
 
+[functions.payments]
+enabled = true
+# Subscriptions. Off: RevenueCat's webhook carries a shared secret, not a JWT.
+# The function checks that secret, or verifies the user's JWT itself for `sync`.
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
