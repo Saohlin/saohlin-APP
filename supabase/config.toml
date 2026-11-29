@@ -411,6 +411,12 @@ enabled = true
 # app_metadata.saohlin_admin itself, and takes the admin id only from the token.
 verify_jwt = true
 
+[functions.stt]
+enabled = true
+# Dictation. The gateway checks the JWT; the function verifies it again, takes
+# the user id only from it, and only reads a recording in that user's folder.
+verify_jwt = true
+
 [analytics]
 enabled = true
 port = 54327

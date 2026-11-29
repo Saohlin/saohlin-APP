@@ -36,6 +36,15 @@
       "expo-secure-store",
       "expo-video",
       [
+        "expo-audio",
+        {
+          "microphonePermission": "SAOHLIN potřebuje přístup k mikrofonu, aby šlo CLAUDIA AI poslat hlasovou zprávu.",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#DCD5DA",

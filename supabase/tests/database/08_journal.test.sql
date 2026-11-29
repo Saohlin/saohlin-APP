@@ -114,7 +114,8 @@ select ok(
   (select position('klid' in encode(body_enc, 'escape')) = 0
       and position('klid' in encode(excerpt_enc, 'escape')) = 0
       and position('ZNAČKAJEDNA' in encode(title_enc, 'escape')) = 0
-      and position('ZNA' in convert_from(title_enc, 'latin1')) = 0
+      -- Searched as bytes: decoding random ciphertext as text fails whenever it holds a zero byte.
+      and position(convert_to('ZNA', 'UTF8') in title_enc) = 0
    from public.journal_entries where client_entry_id = '50000000-0000-0000-0000-000000000001'),
   'no column of the row holds readable text');
 select is(

@@ -82,11 +82,15 @@ export function useChat(opts: { conversationId?: string | null; onPaywall?: () =
     }
   }, [opts]);
 
+  /** How each message was written, so a retry sends a dictated message as dictated (its limit is longer). */
+  const methods = useRef(new Map<string, 'text' | 'voice'>());
+
   const send = useCallback((text: string, inputMethod: 'text' | 'voice' = 'text') => {
     const s = stateRef.current;
     const trimmed = text.trim();
     if (!trimmed || busy(s)) return false;
     const clientMsgId = newId();
+    methods.current.set(clientMsgId, inputMethod);
     dispatch({ type: 'send', clientMsgId, text: trimmed, now: nowIso() });
     void run(clientMsgId, {
       clientMsgId, conversationId: s.conversationId, text: trimmed, inputMethod, resumeMessageId: null, origin: 'chat',
@@ -101,7 +105,8 @@ export function useChat(opts: { conversationId?: string | null; onPaywall?: () =
     if (!m || busy(s)) return;
     dispatch({ type: 'retry', clientMsgId });
     void run(clientMsgId, {
-      clientMsgId, conversationId: s.conversationId, text: m.text, inputMethod: 'text', resumeMessageId: null,
+      clientMsgId, conversationId: s.conversationId, text: m.text, inputMethod: methods.current.get(clientMsgId) ?? 'text',
+      resumeMessageId: null,
     });
   }, [run]);
 
