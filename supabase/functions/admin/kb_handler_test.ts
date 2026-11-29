@@ -184,3 +184,55 @@ Deno.test("passages come one page at a time, and changes answer with the page th
   const reads = t.calls.filter((c) => c.fn === "admin_kb_get").slice(2).map((c) => c.args.p_offset);
   assert.deepEqual(reads, [75, 25]);
 });
+
+// Card meanings: embedded after a card is saved (collection "card") -----------------------
+
+const CARD_ID = "11111111-2222-4333-8444-555555555555";
+
+Deno.test("saving a card embeds the card meanings that wait and answers with the card", async () => {
+  const t = setup({
+    admin_cards_save: { data: { id: CARD_ID, name: "Důvěra" } },
+    admin_cards_embed_queue: { data: [{ id: `card:${CARD_ID}`, hash: "h", input: "Důvěra\n\nVýznam." }] },
+    admin_cards_set_embeddings: { data: { updated: 1, waiting: 0 } },
+  });
+  const res = await read(await t.handle(post("cards.save", { id: CARD_ID, card: { name: "Důvěra", meaning: "Význam." } })));
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.data, { id: CARD_ID, name: "Důvěra" });
+  assert.deepEqual(t.calls.map((c) => c.fn), ["admin_cards_save", "admin_cards_embed_queue", "admin_cards_set_embeddings"]);
+  assert.deepEqual(t.embedded, [["Důvěra\n\nVýznam."]]);
+  const items = t.calls[2].args.p_items as { id: string; hash: string; embedding: number[] }[];
+  assert.equal(items[0].id, `card:${CARD_ID}`);
+  assert.equal(items[0].hash, "h");
+  assert.equal(items[0].embedding.length, 1024);
+});
+
+Deno.test("a card is still saved when the embedding model is down", async () => {
+  const t = setup({
+    admin_cards_save: { data: { id: CARD_ID } },
+    admin_cards_embed_queue: { data: [{ id: `card:${CARD_ID}`, hash: "h", input: "x" }] },
+  }, () => Promise.reject(new Error("embeddings 401")));
+  const res = await read(await t.handle(post("cards.save", { id: CARD_ID, card: { name: "Důvěra" } })));
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.data, { id: CARD_ID });
+  assert.ok(t.logs.some((l) => l.startsWith("admin.embed_failed") && l.includes("embeddings 401")));
+  assert.ok(!t.calls.some((c) => c.fn === "admin_cards_set_embeddings"));
+});
+
+Deno.test("nothing waiting: saving a card calls no model", async () => {
+  const t = setup({ admin_cards_set_status: { data: { changed: 1 } }, admin_cards_embed_queue: { data: [] } });
+  assert.equal((await t.handle(post("cards.status", { ids: [CARD_ID], status: "published" }))).status, 200);
+  assert.deepEqual(t.embedded, []);
+});
+
+Deno.test("cards.embed embeds everything that waits, in batches, and reports", async () => {
+  const waiting = Array.from({ length: 70 }, (_, i) => ({ id: `card:${i}`, hash: `h${i}`, input: `t${i}` }));
+  const t = setup({
+    admin_cards_list: { data: { items: [] } },
+    admin_cards_embed_queue: { data: waiting },
+    admin_cards_set_embeddings: [{ data: { updated: 64, waiting: 6 } }, { data: { updated: 6, waiting: 0 } }],
+  });
+  const res = await read(await t.handle(post("cards.embed", {})));
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.data, { embedded: 70, waiting: 0, failed: false });
+  assert.deepEqual(t.embedded.map((b) => b.length), [64, 6]);
+});

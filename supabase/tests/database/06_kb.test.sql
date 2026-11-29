@@ -16,15 +16,15 @@ select is(
 );
 
 select ok(
-  not has_function_privilege('authenticated', 'public.retrieve_all(uuid, extensions.vector, text, jsonb, text, text[], int)', 'execute')
+  not has_function_privilege('authenticated', 'public.retrieve_all(uuid, extensions.vector, text, jsonb, text, text[], int, text)', 'execute')
   and not has_function_privilege('authenticated', 'public.get_kb_static()', 'execute')
-  and not has_function_privilege('anon', 'public.retrieve_all(uuid, extensions.vector, text, jsonb, text, text[], int)', 'execute')
+  and not has_function_privilege('anon', 'public.retrieve_all(uuid, extensions.vector, text, jsonb, text, text[], int, text)', 'execute')
   and not has_function_privilege('anon', 'public.get_kb_static()', 'execute'),
   'the app cannot page through her knowledge base'
 );
 
 select ok(
-  has_function_privilege('service_role', 'public.retrieve_all(uuid, extensions.vector, text, jsonb, text, text[], int)', 'execute')
+  has_function_privilege('service_role', 'public.retrieve_all(uuid, extensions.vector, text, jsonb, text, text[], int, text)', 'execute')
   and has_function_privilege('service_role', 'public.get_kb_static()', 'execute'),
   'the chat function can retrieve'
 );

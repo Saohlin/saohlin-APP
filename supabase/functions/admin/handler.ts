@@ -205,6 +205,48 @@ async function embedDocument(admin: string, docId: string, deps: Deps): Promise<
   return true;
 }
 
+/**
+ * Embeds every card meaning whose vector is missing or out of date (the
+ * passages the database keeps in step with public.cards, collection "card").
+ * Runs after a card is saved, published or copied, so an edited meaning is
+ * searchable seconds later. Best effort and never fatal: the card is already
+ * saved, a card is found by its name without a vector, and whatever still
+ * waits is picked up by the next save or by cards.embed.
+ */
+async function embedCards(admin: string, deps: Deps): Promise<{ embedded: number; waiting: number | null; failed: boolean }> {
+  let embedded = 0;
+  let waiting: number | null = null;
+  try {
+    const q = await deps.rpc("admin_cards_embed_queue", { p_admin: admin });
+    if (q.error) throw new Error("DB");
+    const items = (q.data ?? []) as { id: string; hash: string; input: string }[];
+    waiting = items.length;
+    for (let i = 0; i < items.length; i += EMBED_BATCH) {
+      const batch = items.slice(i, i + EMBED_BATCH);
+      const vectors = await deps.embed(batch.map((b) => b.input));
+      if (vectors.length !== batch.length || vectors.some((v) => v.length !== 1024)) throw new Error("shape");
+      const w = await deps.rpc("admin_cards_set_embeddings", {
+        p_admin: admin,
+        p_items: batch.map((b, k) => ({ id: b.id, hash: b.hash, embedding: vectors[k] })),
+      });
+      if (w.error) throw new Error("DB");
+      const r = (w.data ?? {}) as { updated?: number; waiting?: number };
+      embedded += r.updated ?? 0;
+      waiting = r.waiting ?? null;
+    }
+    return { embedded, waiting, failed: false };
+  } catch (e) {
+    deps.log("admin.embed_failed", { action: "cards", reason: reason(e) });
+    return { embedded, waiting, failed: true };
+  }
+}
+
+/** The database's answer, unchanged, once the card meanings have been embedded. */
+const thenEmbedCards = (admin: string) => async (data: unknown, deps: Deps): Promise<unknown> => {
+  await embedCards(admin, deps);
+  return data;
+};
+
 /** One page of a document's passages: never the whole document at once. */
 type Page = { p_limit: number; p_offset: number };
 const KB_PASSAGE_PAGE = 25;
@@ -267,13 +309,25 @@ const ACTIONS: Record<string, (admin: string, p: Payload) => Call> = {
   "cards.save": (admin, p) => ({
     fn: "admin_cards_save",
     args: { p_admin: admin, p_id: p.id === undefined || p.id === null ? null : uuid(p.id), p_card: cardInput(p.card) },
+    after: thenEmbedCards(admin),
   }),
   "cards.status": (admin, p) => ({
     fn: "admin_cards_set_status",
     args: { p_admin: admin, p_ids: uuids(p.ids, 500), p_status: oneOf(p.status, CARD_STATUSES, false) },
+    after: thenEmbedCards(admin),
   }),
   "cards.reorder": (admin, p) => ({ fn: "admin_cards_reorder", args: { p_admin: admin, p_ids: uuids(p.ids, 500) } }),
-  "cards.duplicate": (admin, p) => ({ fn: "admin_cards_duplicate", args: { p_admin: admin, p_id: uuid(p.id) } }),
+  "cards.duplicate": (admin, p) => ({
+    fn: "admin_cards_duplicate",
+    args: { p_admin: admin, p_id: uuid(p.id) },
+    after: thenEmbedCards(admin),
+  }),
+  // Makes every card meaning searchable now: { embedded, waiting, failed }.
+  "cards.embed": (admin) => ({
+    fn: "admin_cards_list",
+    args: { p_admin: admin },
+    after: (_data, deps) => embedCards(admin, deps),
+  }),
   "cards.delete": (admin, p) => ({
     fn: "admin_cards_delete",
     args: { p_admin: admin, p_id: uuid(p.id) },

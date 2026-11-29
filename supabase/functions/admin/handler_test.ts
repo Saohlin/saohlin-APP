@@ -145,10 +145,12 @@ Deno.test("cards.save checks every field and passes the admin from the token", a
     card: { name: "  Důvěra ", keywords: ["Odevzdání", "Jistota"], mantra: "Řádek\nŘádek", status: "published" },
   } }));
   assert.equal(res.status, 200);
-  assert.deepEqual(calls, [{ fn: "admin_cards_save", args: { p_admin: ADMIN, p_id: null, p_card: {
+  assert.deepEqual(calls[0], { fn: "admin_cards_save", args: { p_admin: ADMIN, p_id: null, p_card: {
     name: "Důvěra", keywords: ["Odevzdání", "Jistota"], quote: null, message: null, step: null,
     mantra: "Řádek\nŘádek", meaning: null, status: "published",
-  } } }]);
+  } } });
+  // Then the card meanings that wait for a vector are looked up (none here).
+  assert.deepEqual(calls.slice(1), [{ fn: "admin_cards_embed_queue", args: { p_admin: ADMIN } }]);
 });
 
 Deno.test("cards.save refuses bad cards before the database", async () => {
