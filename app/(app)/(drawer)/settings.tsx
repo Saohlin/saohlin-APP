@@ -162,16 +162,17 @@ export default function Settings() {
         />
       </Group>
 
-      <SectionHeader title={t('settings.privacy')} className="pt-lg" />
+      {/* Legal & Privacy (Claudia, 20 Nov 2026): her four documents, as pages inside the app. */}
+      <SectionHeader title={t('settings.legal')} className="pt-lg" />
       <Group>
         {/* "What CLAUDIA AI remembers about me" is switched off for now. To bring it back,
            add this as the first row of this group:
         <LinkRow icon="clock" title={t('profile.memoryTitle')} onPress={() => router.push('/profile/memory')} />
         */}
-        {/* No page of its own yet, so it opens the privacy policy for now. */}
-        <LinkRow icon="info" title={t('legal.aiDisclosure')} onPress={() => openLegal('privacy')} />
+        <LinkRow icon="journal" title={t('legal.terms')} onPress={() => openLegal('terms')} />
         <LinkRow icon="shield" title={t('legal.privacy')} onPress={() => openLegal('privacy')} />
-        <LinkRow icon="journal" title={t('legal.terms')} onPress={() => openLegal('terms')} last />
+        <LinkRow icon="star" title={t('legal.membership')} onPress={() => openLegal('membership')} />
+        <LinkRow icon="info" title={t('legal.aiDisclosure')} onPress={() => openLegal('ai')} last />
       </Group>
 
       <SectionHeader title={t('settings.account')} className="pt-lg" />

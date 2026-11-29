@@ -71,13 +71,16 @@ export default function Paywall() {
             <Text variant="caption" tone="tertiary" center className="pt-xxs">
               {t('membership.renewNote')}
             </Text>
-            {/* One line, in the body font: the display font is too wide for three links side by side. */}
+            {/* One line, in the body font: the display font is too wide for four links side by side.
+               The legal pages open inside the app (Claudia, 20 Nov 2026), and the membership and
+               refund policy is among them: the terms a user needs before buying. */}
             <View className="flex-row items-center justify-center gap-xs">
               {(
                 [
                   [t('membership.restore'), () => setNotice(true)],
-                  [t('legal.terms'), () => openLegal('terms')],
-                  [t('legal.privacy'), () => openLegal('privacy')],
+                  [t('legal.termsShort'), () => openLegal('terms')],
+                  [t('legal.membershipShort'), () => openLegal('membership')],
+                  [t('legal.privacyShort'), () => openLegal('privacy')],
                 ] as const
               ).map(([label, onPress], i) => (
                 <View key={label} className="shrink flex-row items-center gap-xs">
