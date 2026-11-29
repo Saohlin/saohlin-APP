@@ -3,7 +3,8 @@
 //   start_turn (gate + save + context, one DB call)  -> accepted
 //   in parallel: keyword screen, planner, crisis classifier, embedding -> retrieve_all
 //     (the first turn on a shared journal entry reads the entry as well as the line;
-//      the first turn of a card reading searches for the drawn card)
+//      the first turn of a card reading searches for the drawn card;
+//      when the person talks about a SAOHLIN card, its meaning comes back too)
 //   build the prompt, stream the reply through the sentence gate  -> delta ...
 //   one corrective continuation if a sentence fails
 //   finish_turn (reply, meta, retrievals, jobs)  -> done
@@ -20,7 +21,7 @@ import { classifierMessages, type CrisisLevel, forcesBoundary, keywordScreen, ma
 import { maxLimits, retrievalQuery } from "../pipeline/query.ts";
 import { search, split, unaccent, words } from "../pipeline/pyre.ts";
 import type { StyleRules } from "../pipeline/checks.ts";
-import { buildVariantMessages, PassGate, VARIANT_MAX_TOKENS, variantOf } from "../pipeline/variants.ts";
+import { buildVariantMessages, type DKnowledge, PassGate, VARIANT_MAX_TOKENS, variantOf } from "../pipeline/variants.ts";
 
 export class DbError extends Error {
   constructor(readonly code: string, message: string) {
@@ -85,7 +86,7 @@ const CONFIG_KEYS = [
   "chat.limit_messages", "crisis.patterns", "crisis.resources",
   "model.reply", "model.reply_degraded", "model.planner", "model.embedding",
   "model.params", "model.prices", "chat.temperature", "chat.max_tokens_per_word", "memory.search_limit",
-  "chat.variants", "chat.reasoning_allowance",
+  "chat.variants", "chat.reasoning_allowance", "chat.communication_rules", "chat.variant_d.exclude",
 ];
 
 // "what I told you last time" -- the only turns that search layer 4.
@@ -274,8 +275,10 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
       withTimeout(to.embedMs, (signal) => deps.ai.embed(query, { model: embModel, dims: 1024, signal })))
       .then((e) => (mark("embed"), deps.db.rpc<Pools>("retrieve_all", {
         p_user: userId, q_embedding: JSON.stringify(e.vector), q_text: query,
-        p_limits: maxLimits(), p_guide: null, p_pinned: ["PROTOKOL.pdf"],
+        p_limits: { ...maxLimits(), card: 2 }, p_guide: null, p_pinned: ["PROTOKOL.pdf"],
         p_memory: pastRef ? Number(cfg["memory.search_limit"] ?? 3) : 0,
+        // The person's own words, for finding a card they name (never the drawn card's texts).
+        p_said: [ctx.previousUserText, userMsg].filter(Boolean).join("\n"),
       })))
       .then((p) => (mark("retrieve"), p));
 
@@ -298,6 +301,10 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
       lib: kb.lib, userMsg, person, history, plan: p, pools, recent,
       crisis: { level, resources }, journalEntry: entry, card,
       searchText: opensOnEntry ? said : opensOnCard ? `${cardTopic}\n\n${userMsg}` : null,
+      // Claudia, 30 Oct 2026: her communication rules for everyone. Set the
+      // app_config row to false to switch them off again without a deploy.
+      communicationRules: cfg["chat.communication_rules"] !== false,
+      voice: req.inputMethod === "voice",
     });
     let { messages, used } = built;
 
@@ -305,11 +312,37 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
     // the length limit. Planner, crisis screen and retrieval still run, so the
     // crisis layer and the stored mode are the same as in A.
     const variant = variantOf(cfg["chat.variants"], userId);
+    // D: the knowledge base as A would pick it, but never as thin as a first
+    // exploring turn (2 passages): a short turn is sized like guidance.
+    let knowledge: DKnowledge | null = null;
+    if (variant === "D") {
+      const sized = p.mode === "PROZKOUMANI" || p.mode === "IDENTITA" || p.mode === "HRANICE" ? { ...p, mode: "VEDENI" as const } : p;
+      const pick = sized === p ? built.used : buildMessages({
+        lib: kb.lib, userMsg, person, history, plan: sized, pools, recent, journalEntry: entry, card,
+        searchText: opensOnEntry ? said : opensOnCard ? `${cardTopic}\n\n${userMsg}` : null,
+      }).used;
+      const off = new Set(Array.isArray(cfg["chat.variant_d.exclude"]) ? (cfg["chat.variant_d.exclude"] as unknown[]).map(String) : []);
+      knowledge = {
+        knowledge: off.has("knowledge") ? [] : pick.knowledge,
+        videos: off.has("video") ? [] : pick.videos,
+        guides: off.has("guide") ? [] : pick.guides,
+        clients: off.has("realclient") ? [] : pick.clients,
+        principles: off.has("guide_principle") ? [] : pick.principles,
+        framework: off.has("framework") ? [] : pick.framework,
+        guideMap: off.has("guide_map") ? [] : pick.guideMap,
+      };
+    }
     if (variant !== "A") {
       messages = buildVariantMessages(variant, {
         person, history, userMsg, moments: pools.memory ?? [], journalEntry: entry, card, crisis: { level, resources },
+        voice: req.inputMethod === "voice",
+        cardKnowledge: { items: used.cards, names: pools.cardNames ?? [] },
+        knowledge,
       });
-      used = { ...used, knowledge: [], rules: [], videos: [], guides: [], clients: [], principles: [], framework: [], guideMap: [], exemplars: [] };
+      // What reached the model, so message_retrievals and the admin worklist show it.
+      used = knowledge
+        ? { ...used, ...knowledge, rules: [], exemplars: [] }
+        : { ...used, knowledge: [], rules: [], videos: [], guides: [], clients: [], principles: [], framework: [], guideMap: [], exemplars: [] };
     }
 
     // 5. Generate through the sentence gate --------------------------------------------
@@ -414,6 +447,7 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
       ...used.framework.map((c, i) => ({ collection: "framework", itemId: c.id, score: null, slot: i })),
       ...used.guideMap.map((c, i) => ({ collection: "guide_map", itemId: c.id, score: null, slot: i })),
       ...used.exemplars.map((e, i) => ({ collection: "exemplar", itemId: e.id, score: e.score ?? null, slot: i })),
+      ...used.cards.map((c, i) => ({ collection: "card", itemId: c.id, score: c.score ?? null, slot: i })),
       ...(pools.memory ?? []).map((m: any, i: number) => ({ collection: "memory", itemId: m.id, score: m.score ?? null, slot: i })),
     ];
     const replyCalls = calls.filter((c) => c.purpose === "reply" || c.purpose === "retry");

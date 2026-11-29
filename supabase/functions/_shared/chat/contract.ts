@@ -9,7 +9,7 @@ export type Origin = "chat" | "welcome" | "guide_draw" | "journal_share";
 export interface ChatRequest {
   clientMsgId: string;            // uuid made on the phone; a retry reuses it
   conversationId: string | null;  // null starts a new conversation
-  text: string;                   // 1..4000 characters (ignored when resuming)
+  text: string;                   // 1..4000 characters, 1..10000 when dictated (ignored when resuming)
   inputMethod: InputMethod;
   resumeMessageId: string | null; // after a purchase: answer the held message
   origin?: Origin;                // for a new conversation
@@ -42,7 +42,7 @@ export class InvalidInput extends Error {
 }
 
 /** Strict validation: unknown fields are rejected; the user id never comes from the body. */
-export function parseRequest(body: unknown, maxChars = 4000): ChatRequest {
+export function parseRequest(body: unknown, maxChars = 4000, voiceMaxChars = 10000): ChatRequest {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new InvalidInput("body");
   const b = body as Record<string, unknown>;
   for (const k of Object.keys(b)) if (!FIELDS.has(k)) throw new InvalidInput(k);
@@ -55,10 +55,12 @@ export function parseRequest(body: unknown, maxChars = 4000): ChatRequest {
   const clientMsgId = uuidOrNull("clientMsgId");
   if (!clientMsgId) throw new InvalidInput("clientMsgId");
   const resumeMessageId = uuidOrNull("resumeMessageId");
-  const text = typeof b.text === "string" ? b.text : "";
-  if (!resumeMessageId && (text.trim().length === 0 || [...text].length > maxChars)) throw new InvalidInput("text");
   const inputMethod = b.inputMethod ?? "text";
   if (inputMethod !== "text" && inputMethod !== "voice") throw new InvalidInput("inputMethod");
+  // A dictated message may be longer (10 minutes of speech); the database applies the same limits.
+  const limit = inputMethod === "voice" ? voiceMaxChars : maxChars;
+  const text = typeof b.text === "string" ? b.text : "";
+  if (!resumeMessageId && (text.trim().length === 0 || [...text].length > limit)) throw new InvalidInput("text");
   const origin = b.origin ?? "chat";
   if (typeof origin !== "string" || !ORIGINS.has(origin)) throw new InvalidInput("origin");
   return {

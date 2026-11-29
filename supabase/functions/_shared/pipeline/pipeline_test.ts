@@ -6,7 +6,8 @@
 import { deepStrictEqual, ok } from "node:assert";
 import { continuationMessages, finalChecks, LeakIndex, SentenceGate, sentenceEnd, splitSentences } from "./gate.ts";
 import { classifierMessages, keywordScreen, maxLevel, parseClassifier } from "./crisis.ts";
-import { buildMessages, journalBlock, Library, memoryBlock, type Person, type Pools, type StaticKb } from "./prompt.ts";
+import { buildMessages, journalBlock, KEEP_REQUESTS_RULE, Library, memoryBlock, type Person, type Pools, PROFESSIONAL_HELP_RULE, type StaticKb, VOICE_MESSAGE_NOTE } from "./prompt.ts";
+import { buildVariantMessages } from "./variants.ts";
 import { enforceUnderstanding, plan, type Mode } from "./modes.ts";
 import { maxLimits, retrievalQuery } from "./query.ts";
 
@@ -209,4 +210,76 @@ Deno.test("a shared journal entry is its own block after memory; without one the
   // Without memory the entry block is second, straight after the persona.
   const bare = buildMessages({ lib, userMsg: line, person: { name: null, vocative: null, gender: null }, history: [], plan: p, pools, journalEntry: entry });
   eq(bare.messages[1].content, journalBlock(entry));
+});
+
+Deno.test("Claudia's communication rules (30 Oct 2026): in A's tail when on, never next to the crisis block, same words as C", async () => {
+  const lib = new Library(kb);
+  const person: Person = { name: "Eva", vocative: "Evo", gender: "f" };
+  const line = "Pořád myslím na bývalého a nevím, co s tím.";
+  const p = await plan(line);
+  const off = buildMessages({ lib, userMsg: line, person, history: [], plan: p, pools });
+  const on = buildMessages({ lib, userMsg: line, person, history: [], plan: p, pools, communicationRules: true });
+  ok(!off.messages.at(-2)!.content.includes(PROFESSIONAL_HELP_RULE), "off by default (parity)");
+  const tail = on.messages.at(-2)!.content;
+  ok(tail.includes(PROFESSIONAL_HELP_RULE) && tail.includes(KEEP_REQUESTS_RULE));
+  ok(tail.indexOf(KEEP_REQUESTS_RULE) < tail.indexOf("DÉLKA:"), "before the mode and length lines");
+  eq(on.messages.slice(0, -2), off.messages.slice(0, -2), "only the tail changes; the cached prefix is untouched");
+
+  for (const level of ["elevated", "acute"] as const) {
+    const hp = { ...p, mode: "HRANICE" as Mode };
+    const c = buildMessages({ lib, userMsg: "Už nechci žít.", person, history: [], plan: hp, pools, communicationRules: true,
+      crisis: { level, resources: [{ name: "Linka první psychické pomoci", phone: "116 123" }] } });
+    const t = c.messages.at(-2)!.content;
+    ok(t.includes("=== BEZPEČÍ MÁ PŘEDNOST ===") && !t.includes(PROFESSIONAL_HELP_RULE), `${level}: crisis block only`);
+  }
+
+  const cMsgs = buildVariantMessages("C", { person, history: [], userMsg: line, crisis: { level: "none", resources: [] } });
+  ok(cMsgs[0].content.includes(`- ${PROFESSIONAL_HELP_RULE}`) && cMsgs[0].content.includes(`- ${KEEP_REQUESTS_RULE}`), "C uses the same sentences");
+});
+
+Deno.test("a dictated message: the voice note is in the tail of A and C for that turn, and nowhere otherwise", async () => {
+  const lib = new Library(kb);
+  const person: Person = { name: "Eva", vocative: "Evo", gender: "f" };
+  const line = "takže včera jsem mluvila s mámou a ona zase řekla že";
+  const p = await plan(line);
+  const typed = buildMessages({ lib, userMsg: line, person, history: [], plan: p, pools });
+  const spoken = buildMessages({ lib, userMsg: line, person, history: [], plan: p, pools, voice: true });
+  ok(!typed.messages.at(-2)!.content.includes(VOICE_MESSAGE_NOTE), "typed: no note");
+  ok(spoken.messages.at(-2)!.content.includes(VOICE_MESSAGE_NOTE), "dictated: note in A's tail");
+  eq(spoken.messages.slice(0, -2), typed.messages.slice(0, -2), "only the tail changes");
+  const c = buildVariantMessages("C", { person, history: [], userMsg: line, crisis: { level: "none", resources: [] }, voice: true });
+  ok(c.at(-2)!.content.includes(VOICE_MESSAGE_NOTE), "dictated: note in C's tail");
+  const cTyped = buildVariantMessages("C", { person, history: [], userMsg: line, crisis: { level: "none", resources: [] } });
+  ok(!cTyped.some((m) => m.content.includes(VOICE_MESSAGE_NOTE)), "C typed: no note");
+});
+
+Deno.test("version D: C's instructions word for word, plus the knowledge A picked, and nothing when there is none", () => {
+  const person: Person = { name: "Eva", vocative: "Evo", gender: "f" };
+  const line = "Pořád se bojím, že nejsem dost dobrá.";
+  const base = { person, history: [], userMsg: line, crisis: { level: "none" as const, resources: [] } };
+  const item = (id: string, topic: string, text: string, guideName: string | null = null) => ({ id, topic, guideName, text, meta: {} });
+  const k = {
+    knowledge: [item("k1", "Self-Worth & Self-Love", "Jsi dost. Hodnota nezávisí na výkonu.")],
+    videos: [item("v1", "Sebehodnota", "Vítejte, dneska si povíme o sebehodnotě.")],
+    clients: [item("r1", "01 — REAL CLIENT", "Zeptala jsem se jí, odkud ten hlas pochází.")],
+    guides: [item("g1", "Lev", "Lev je odvaha.", "Lev")],
+    principles: [], framework: [], guideMap: [],
+  };
+  const c = buildVariantMessages("C", base);
+  const d = buildVariantMessages("D", { ...base, knowledge: k });
+  eq(d[0], c[0], "the same instructions as C");
+  ok(d[1].content.startsWith("=== ZNALOSTNÍ BÁZE CLAUDIE: JEJÍ UČENÍ A MATERIÁLY ==="));
+  for (const s of ["Jsi dost.", "Z JEJÍCH HEROHERO VIDEÍ", "Z JEJÍCH REÁLNÝCH KONVERZACÍ S KLIENTKAMI", "NE karty SAOHLIN", "--- Lev ---"]) {
+    ok(d[1].content.includes(s), s);
+  }
+  eq(d.slice(2), c.slice(1), "everything after the knowledge block is exactly C");
+  const none = { knowledge: [], videos: [], clients: [], guides: [], principles: [], framework: [], guideMap: [] };
+  eq(buildVariantMessages("D", { ...base, knowledge: none }), c, "no passages: D is C");
+  eq(buildVariantMessages("D", base), c, "no knowledge given: D is C");
+});
+
+Deno.test("variantOf: D is a valid setting; anything unknown is A", async () => {
+  const { variantOf } = await import("./variants.ts");
+  eq(variantOf({ u1: "D" }, "u1"), "D");
+  eq(variantOf({ u1: "E" }, "u1"), "A");
 });

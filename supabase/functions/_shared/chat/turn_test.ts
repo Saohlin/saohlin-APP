@@ -133,11 +133,15 @@ const statusOf = async (id: string) => (await sql`select status from public.mess
 Deno.test("request contract: strict body, unknown fields rejected", () => {
   const id = uuid();
   eq(parseRequest({ clientMsgId: id, conversationId: null, text: "Ahoj", inputMethod: "text", resumeMessageId: null }).text, "Ahoj");
+  // Dictated messages may be up to 10,000 characters; typed ones keep 4,000.
+  eq(parseRequest({ clientMsgId: id, text: "á".repeat(9000), inputMethod: "voice" }).text.length, 9000);
   for (const bad of [
     { clientMsgId: id, text: "x", userId: "someone-else" },
     { clientMsgId: "nope", text: "x" },
     { clientMsgId: id, text: "   " },
     { clientMsgId: id, text: "x".repeat(4001) },
+    { clientMsgId: id, text: "x".repeat(4001), inputMethod: "text" },
+    { clientMsgId: id, text: "x".repeat(10001), inputMethod: "voice" },
     { clientMsgId: id, text: "x", inputMethod: "fax" },
     [],
   ]) {
