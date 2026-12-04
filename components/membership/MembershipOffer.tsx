@@ -6,7 +6,7 @@ import { MeshBackdrop } from '../brand/MeshBackdrop';
 import { Banner, GlassCard, Icon, LiquidButton, Screen, Text, TopBar } from '../ui';
 import { useI18n } from '../../i18n';
 import { openLegal } from '../../lib/legal';
-import { loadOffer, paymentsReady, purchase, restore, startPayments, type Offer } from '../../lib/payments';
+import { loadOffer, paymentsReady, purchase, restore, startPayments, type Offer, type PurchaseOutcome } from '../../lib/payments';
 import { fonts, useTheme, type as typeScale } from '../../theme';
 
 /**
@@ -32,7 +32,37 @@ const BENEFITS = [
   'welcome.benefitMantras',
 ] as const;
 
-type Notice = { tone: 'success' | 'warning' | 'error' | 'info'; key: 'purchaseFailed' | 'purchasePending' | 'restoreNone' | 'restoreFailed' | 'notAvailable' };
+type NoticeKey =
+  | 'purchaseFailed'
+  | 'purchasePending'
+  | 'purchaseNetwork'
+  | 'purchaseNotAllowed'
+  | 'purchaseUnavailable'
+  | 'restoreNone'
+  | 'restoreFailed'
+  | 'notAvailable';
+type Notice = { tone: 'success' | 'warning' | 'error' | 'info'; key: NoticeKey };
+
+/** What to tell the user when a purchase or restore did not open the membership. */
+function noticeFor(outcome: PurchaseOutcome, restoring: boolean): Notice | null {
+  switch (outcome) {
+    case 'active':
+    case 'cancelled':
+      return null;
+    case 'pending':
+      return { tone: 'info', key: 'purchasePending' };
+    case 'notFound':
+      return { tone: 'info', key: 'restoreNone' };
+    case 'network':
+      return { tone: 'warning', key: 'purchaseNetwork' };
+    case 'notAllowed':
+      return { tone: 'warning', key: 'purchaseNotAllowed' };
+    case 'unavailable':
+      return { tone: 'warning', key: 'purchaseUnavailable' };
+    default:
+      return { tone: 'error', key: restoring ? 'restoreFailed' : 'purchaseFailed' };
+  }
+}
 
 /**
  * The membership offer, with purchase and restore.
@@ -82,8 +112,7 @@ export function MembershipOffer({ gate = false, onClose }: { gate?: boolean; onC
     const outcome = await purchase(offer);
     setBusy(null);
     if (outcome === 'active') await done();
-    else if (outcome === 'pending') setNotice({ tone: 'info', key: 'purchasePending' });
-    else if (outcome !== 'cancelled') setNotice({ tone: 'error', key: 'purchaseFailed' });
+    else setNotice(noticeFor(outcome, false));
   }, [done, offer]);
 
   const onRestore = useCallback(async () => {
@@ -96,7 +125,7 @@ export function MembershipOffer({ gate = false, onClose }: { gate?: boolean; onC
     const outcome = await restore();
     setBusy(null);
     if (outcome === 'active') await done();
-    else setNotice(outcome === 'notFound' ? { tone: 'info', key: 'restoreNone' } : { tone: 'error', key: 'restoreFailed' });
+    else setNotice(noticeFor(outcome, true));
   }, [done]);
 
   const links: (readonly [string, () => void])[] = [

@@ -58,7 +58,13 @@ export type OnboardingState = {
 export type EntitlementHint = {
   active: boolean;
   plan: 'founding' | 'public' | null;
-  renewsAt?: string;
+  /** Next charge, only while the subscription renews. */
+  renewsAt?: string | null;
+  /** End of the paid period (also when cancelled: access lasts until then). */
+  periodEndsAt?: string | null;
+  willRenew?: boolean | null;
+  store?: 'app_store' | 'play_store' | 'promotional' | null;
+  /** The store could not charge the card; access continues during its grace period. */
   billingProblem?: boolean;
   /** Free replies left, for display. The server counts before each AI call. */
   trialRemaining: number;

@@ -23,14 +23,31 @@ import { supabase } from './supabase';
 type PurchasesModule = typeof RC.default;
 type Package = RC.PurchasesPackage;
 
-function load(): { Purchases: PurchasesModule; CANCELLED: string; PENDING: string } | null {
+type ErrorCodes = {
+  CANCELLED: string;
+  PENDING: string;
+  NETWORK: string;
+  NOT_ALLOWED: string;
+  UNAVAILABLE: string;
+  ALREADY_OWNED: string;
+};
+
+function load(): ({ Purchases: PurchasesModule } & ErrorCodes) | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('react-native-purchases') as typeof RC;
     const Purchases = mod.default;
     if (!Purchases?.configure) return null;
-    const codes = Purchases.PURCHASES_ERROR_CODE;
-    return { Purchases, CANCELLED: String(codes.PURCHASE_CANCELLED_ERROR), PENDING: String(codes.PAYMENT_PENDING_ERROR) };
+    const c = Purchases.PURCHASES_ERROR_CODE;
+    return {
+      Purchases,
+      CANCELLED: String(c.PURCHASE_CANCELLED_ERROR),
+      PENDING: String(c.PAYMENT_PENDING_ERROR),
+      NETWORK: String(c.NETWORK_ERROR),
+      NOT_ALLOWED: String(c.PURCHASE_NOT_ALLOWED_ERROR),
+      UNAVAILABLE: String(c.PRODUCT_NOT_AVAILABLE_FOR_PURCHASE_ERROR),
+      ALREADY_OWNED: String(c.PRODUCT_ALREADY_PURCHASED_ERROR),
+    };
   } catch {
     return null;
   }
@@ -49,6 +66,25 @@ export const paymentsReady = rc !== null && !!apiKey;
 
 let configured = false;
 let currentUser: string | null = null;
+/**
+ * Changes on every sign-in and sign-out. A purchase, restore or store update that
+ * started for one account and finishes after another has signed in on the same
+ * phone is dropped, so one person never sees another person's membership.
+ */
+let identity = 0;
+
+// One store listener for the life of the app, also across development reloads
+// (a second one would sync and reload twice for every change).
+declare global {
+  var __saohlinPaymentsListener: boolean | undefined;
+}
+/** Called after the store reports a change (renewal, cancellation, refund) and the server has synced. */
+const changeListeners = new Set<() => void>();
+
+export function onMembershipChange(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
+}
 
 /**
  * Configure once and identify the signed-in user, so RevenueCat's app user id
@@ -60,9 +96,23 @@ export async function startPayments(userId: string | null): Promise<void> {
     if (!configured) {
       rc.Purchases.configure({ apiKey, appUserID: userId });
       configured = true;
+      if (!globalThis.__saohlinPaymentsListener) {
+        globalThis.__saohlinPaymentsListener = true;
+        // While the app is open the store may renew, cancel or refund: sync, then let the app reload.
+        rc.Purchases.addCustomerInfoUpdateListener(() => {
+          if (!currentUser) return;
+          const at = identity;
+          void syncMembership()
+            .catch(() => false)
+            .then(() => {
+              if (at === identity) changeListeners.forEach((l) => l());
+            });
+        });
+      }
     } else {
       await rc.Purchases.logIn(userId);
     }
+    identity += 1;
     currentUser = userId;
   } catch {
     /* tried again on the next screen that needs it */
@@ -72,6 +122,7 @@ export async function startPayments(userId: string | null): Promise<void> {
 /** On sign-out, so the next account on this phone starts clean. */
 export async function stopPayments(): Promise<void> {
   if (!rc || !configured || !currentUser) return;
+  identity += 1;
   currentUser = null;
   await rc.Purchases.logOut().catch(() => {});
 }
@@ -95,7 +146,18 @@ export async function loadOffer(): Promise<Offer | null> {
   }
 }
 
-export type PurchaseOutcome = 'active' | 'cancelled' | 'pending' | 'notFound' | 'failed';
+export type PurchaseOutcome =
+  | 'active'
+  | 'cancelled'
+  | 'pending'
+  | 'notFound'
+  /** No connection to the store. */
+  | 'network'
+  /** Purchases are switched off on this device (Screen Time, parental controls, a work profile). */
+  | 'notAllowed'
+  /** The store does not offer the product right now (region, store account, a store outage). */
+  | 'unavailable'
+  | 'failed';
 
 /**
  * Ask the server to read this user's subscription from RevenueCat and store it.
@@ -115,35 +177,52 @@ async function syncAfterStore(): Promise<boolean> {
 
 export async function purchase(offer: Offer): Promise<PurchaseOutcome> {
   if (!rc) return 'failed';
+  const at = identity;
   try {
     await rc.Purchases.purchasePackage(offer.pkg);
   } catch (e) {
     const code = String((e as { code?: unknown }).code ?? '');
     if (code === rc.CANCELLED || (e as { userCancelled?: boolean }).userCancelled) return 'cancelled';
     if (code === rc.PENDING) return 'pending';
+    // Already subscribed with this store account (a reinstall, a second phone): restore it instead.
+    if (code === rc.ALREADY_OWNED) return restore();
+    if (code === rc.NETWORK) return 'network';
+    if (code === rc.NOT_ALLOWED) return 'notAllowed';
+    if (code === rc.UNAVAILABLE) return 'unavailable';
     return 'failed';
   }
+  if (at !== identity) return 'cancelled';
   return (await syncAfterStore()) ? 'active' : 'failed';
 }
 
 export async function restore(): Promise<PurchaseOutcome> {
   if (!rc || !configured) return 'failed';
+  const at = identity;
   try {
     await rc.Purchases.restorePurchases();
-  } catch {
-    return 'failed';
+  } catch (e) {
+    return String((e as { code?: unknown }).code ?? '') === rc.NETWORK ? 'network' : 'failed';
   }
+  if (at !== identity) return 'cancelled';
   return (await syncAfterStore()) ? 'active' : 'notFound';
 }
 
 /** The store's own subscription page: change or cancel is done there. */
 export async function manageSubscription(): Promise<void> {
-  if (rc && configured && Platform.OS === 'ios') {
+  if (rc && configured) {
     try {
-      await rc.Purchases.showManageSubscriptions();
-      return;
+      if (Platform.OS === 'ios') {
+        await rc.Purchases.showManageSubscriptions();
+        return;
+      }
+      // The exact page for this subscription (Google Play, or Apple when bought on another device).
+      const url = (await rc.Purchases.getCustomerInfo()).managementURL;
+      if (url) {
+        await Linking.openURL(url);
+        return;
+      }
     } catch {
-      /* fall back to the link */
+      /* fall back to the general link */
     }
   }
   await Linking.openURL(

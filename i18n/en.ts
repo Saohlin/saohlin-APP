@@ -448,6 +448,7 @@ export const en: Dictionary = {
     restore: 'Restore purchase',
     perMonth: '{price} / month',
     renewsOn: 'Renews on {date}',
+    endsOn: 'Cancelled, active until {date}',
     cancel: 'Cancel membership',
     paywallTitle: 'Let’s continue',
     paywallMessage: 'You have used your free reading. Membership gives you CLAUDIA AI in full.',
@@ -463,6 +464,9 @@ export const en: Dictionary = {
     purchaseFailed: 'The purchase could not be completed. Please try again.',
     purchasePending: 'The payment is waiting for approval. Once it goes through, open the app again.',
     restoreNone: 'We found no active membership for your store account.',
+    purchaseNetwork: 'Could not reach the store. Check your internet connection and try again.',
+    purchaseNotAllowed: 'Purchases are turned off on this device (for example in Screen Time or parental controls).',
+    purchaseUnavailable: 'The membership is not available in the store right now. Please try again later.',
     restoreFailed: 'Restoring the purchase did not work. Please try again.',
     notAvailable: 'Buying a membership will be available soon.',
     renewNote: 'Renews automatically each month. Cancel anytime.',
@@ -486,6 +490,9 @@ export const en: Dictionary = {
     deleteAccountTitle: 'Delete your account?',
     deleteAccountMessage:
       'We will delete everything: conversations, journal, readings and what CLAUDIA AI remembers about you. This cannot be undone.',
+    // DRAFT: shown only to a subscriber.
+    deleteAccountSubscription:
+      'Note: deleting your account does not cancel the subscription. Please cancel it in your App Store or Google Play subscription settings.',
   },
 
   feedback: {

@@ -72,6 +72,8 @@ export default function ProfileTab() {
 
   const member = entitlement.active;
   const renews = member && entitlement.renewsAt ? displayDob(entitlement.renewsAt.slice(0, 10)) : null;
+  // Cancelled but still paid for: access lasts until the end of the period.
+  const ends = member && !renews && entitlement.periodEndsAt ? displayDob(entitlement.periodEndsAt.slice(0, 10)) : null;
 
   return (
     <Screen
@@ -153,7 +155,9 @@ export default function ProfileTab() {
               {member
                 ? renews
                   ? t('membership.renewsOn', { date: renews })
-                  : t('membership.noCommitment')
+                  : ends
+                    ? t('membership.endsOn', { date: ends })
+                    : t('membership.noCommitment')
                 : t('membership.trialLeft', {
                     remaining: String(Math.max(0, entitlement.trialRemaining)),
                     total: String(entitlement.trialTotal),

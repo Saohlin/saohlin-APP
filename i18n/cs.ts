@@ -461,6 +461,7 @@ export const cs = {
     restore: 'Obnovit nákup',
     perMonth: '{price} / měsíc',
     renewsOn: 'Obnoví se {date}',
+    endsOn: 'Zrušeno, aktivní do {date}',
     cancel: 'Zrušit členství',
     // DRAFT: the free-allowance unit is not final.
     paywallTitle: 'Pokračujme',
@@ -479,6 +480,9 @@ export const cs = {
     purchaseFailed: 'Nákup se nepodařilo dokončit. Zkus to prosím znovu.',
     purchasePending: 'Platba čeká na potvrzení. Jakmile projde, otevři aplikaci znovu.',
     restoreNone: 'K tvému účtu v obchodě jsme nenašli žádné aktivní členství.',
+    purchaseNetwork: 'Nepodařilo se spojit s obchodem. Zkontroluj připojení k internetu a zkus to znovu.',
+    purchaseNotAllowed: 'Nákupy jsou na tomto zařízení vypnuté (například v Čase u obrazovky nebo rodičovské kontrole).',
+    purchaseUnavailable: 'Členství teď v obchodě není dostupné. Zkus to prosím později.',
     restoreFailed: 'Obnovení nákupu se nepodařilo. Zkus to prosím znovu.',
     notAvailable: 'Nákup členství bude dostupný už brzy.',
   },
@@ -503,6 +507,9 @@ export const cs = {
     deleteAccountTitle: 'Opravdu smazat účet?',
     deleteAccountMessage:
       'Smažeme všechno: rozhovory, deník, výklady i to, co si o tobě CLAUDIA AI pamatuje. Tohle nejde vzít zpět.',
+    // DRAFT: shown only to a subscriber.
+    deleteAccountSubscription:
+      'Pozor: smazání účtu nezruší předplatné. Zruš ho prosím v nastavení předplatného v App Store nebo Google Play.',
   },
 
   feedback: {

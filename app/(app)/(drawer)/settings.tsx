@@ -106,7 +106,7 @@ export default function Settings() {
   const { t, canSwitchLanguage } = useI18n();
   const router = useRouter();
   const { locked } = useTheme();
-  const { session, settings, updateSettings, signOut, deleteAccount } = useSession();
+  const { session, settings, entitlement, updateSettings, signOut, deleteAccount } = useSession();
   const [confirm, setConfirm] = useState<'signOut' | 'delete' | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportNote, setExportNote] = useState<'exportRateLimited' | 'exportFailed' | null>(null);
@@ -255,7 +255,13 @@ export default function Settings() {
         visible={confirm === 'delete'}
         onClose={() => setConfirm(null)}
         title={t('legal.deleteAccountTitle')}
-        message={t('legal.deleteAccountMessage')}
+        message={
+          // Deleting the account does not stop the store from charging: Apple and Google
+          // keep the subscription until it is cancelled there (App Store Review 5.1.1(v)).
+          entitlement.active && entitlement.willRenew && entitlement.store !== 'promotional'
+            ? `${t('legal.deleteAccountMessage')}\n\n${t('legal.deleteAccountSubscription')}`
+            : t('legal.deleteAccountMessage')
+        }
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}
         destructive
