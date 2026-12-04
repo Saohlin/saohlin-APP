@@ -115,12 +115,22 @@ export function getHome(): Promise<JournalHome> {
 }
 
 /** The archive, newest first. Pass the previous page's `nextCursor` to continue. */
-export async function listEntries(before: Cursor | null = null, opts: { limit?: number; sharedOnly?: boolean } = {}): Promise<EntryPage> {
-  const page = await call<Partial<EntryPage>>('journal_list', {
-    p_before: before,
-    p_limit: opts.limit ?? 30,
-    p_shared_only: opts.sharedOnly ?? false,
-  });
+export async function listEntries(
+  before: Cursor | null = null,
+  opts: { limit?: number; sharedOnly?: boolean; oldestFirst?: boolean } = {},
+): Promise<EntryPage> {
+  // Oldest first reads the same rows the other way; the cursor is then the last row shown.
+  const page = opts.oldestFirst
+    ? await call<Partial<EntryPage>>('journal_list_oldest', {
+        p_after: before,
+        p_limit: opts.limit ?? 30,
+        p_shared_only: opts.sharedOnly ?? false,
+      })
+    : await call<Partial<EntryPage>>('journal_list', {
+        p_before: before,
+        p_limit: opts.limit ?? 30,
+        p_shared_only: opts.sharedOnly ?? false,
+      });
   return { items: page.items ?? [], nextCursor: page.nextCursor ?? null };
 }
 

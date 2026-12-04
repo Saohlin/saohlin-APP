@@ -1,5 +1,5 @@
 begin;
-select plan(99);
+select plan(104);
 
 -- Two users. e1 writes; e2 is the stranger who must never see any of it.
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -264,6 +264,27 @@ select throws_ok($$select public.journal_list('{"date":"not a date","createdAt":
 select throws_ok($$select public.journal_list('{"date":"2026-10-01"}')$$,
   '22023', 'INVALID_INPUT', 'an incomplete cursor is rejected');
 select is(jsonb_array_length(public.journal_list(null, 30, true) -> 'items'), 0, 'the shared-only list is empty: nothing is shared');
+
+-- Oldest first (journal_list_oldest), the same 94 entries in the other direction.
+insert into t values ('o1', public.journal_list_oldest());
+insert into t values ('o2', public.journal_list_oldest(pg_temp.v('o1') -> 'nextCursor'));
+insert into t values ('o3', public.journal_list_oldest(pg_temp.v('o2') -> 'nextCursor'));
+insert into t values ('o4', public.journal_list_oldest(pg_temp.v('o3') -> 'nextCursor'));
+select is(
+  array[jsonb_array_length(pg_temp.v('o1') -> 'items'), jsonb_array_length(pg_temp.v('o2') -> 'items'),
+        jsonb_array_length(pg_temp.v('o3') -> 'items'), jsonb_array_length(pg_temp.v('o4') -> 'items')],
+  array[30, 30, 30, 4], 'oldest first: 94 entries come back as pages of 30, 30, 30 and 4');
+select is(
+  (select array_agg(i ->> 'id' order by k, o)
+   from t, jsonb_array_elements(t.v -> 'items') with ordinality x(i, o) where t.k in ('o1', 'o2', 'o3', 'o4')),
+  (select array_agg(i ->> 'id' order by k desc, o desc)
+   from t, jsonb_array_elements(t.v -> 'items') with ordinality x(i, o) where t.k in ('p1', 'p2', 'p3', 'p4')),
+  'oldest first is exactly the newest-first list reversed, nothing repeated or skipped');
+select ok(pg_temp.v('o4') -> 'nextCursor' is null or jsonb_typeof(pg_temp.v('o4') -> 'nextCursor') = 'null',
+  'oldest first: the last page has no next cursor');
+select throws_ok($$select public.journal_list_oldest('{"date":"2026-10-01"}')$$,
+  '22023', 'INVALID_INPUT', 'oldest first: an incomplete cursor is rejected');
+select is(jsonb_array_length(public.journal_list_oldest(null, 30, true) -> 'items'), 0, 'oldest first: the shared-only list is empty');
 
 -- The Deník screen -----------------------------------------------------------------------
 

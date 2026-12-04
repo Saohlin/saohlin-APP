@@ -263,25 +263,54 @@ export function DateField(props: Omit<Parameters<typeof SelectField>[0], 'placeh
   );
 }
 
+/**
+ * The search pill is 46 high with a 1 px border; the input fills its inside.
+ * Inter sits a little low in its line box (mostly lowercase placeholder), so the
+ * text is lifted by padding the bottom: 3 px of padding moves it up 1.5 px.
+ */
+const SEARCH_INPUT = { height: 44, paddingTop: 0, paddingBottom: 3 };
+
 export function SearchField({
   className,
+  trailing,
   ...input
-}: Omit<TextInputProps, 'className'> & { className?: string }) {
+}: Omit<TextInputProps, 'className'> & {
+  className?: string;
+  /** An icon control at the end of the pill, e.g. the journal archive's date picker. */
+  trailing?: { icon: IconName; label: string; onPress: () => void; active?: boolean };
+}) {
   const { colors } = useTheme();
   const t = useT();
   return (
-    <View className={cx('h-[46px] w-full flex-row items-center gap-xs rounded-pill border border-edge bg-glass/glass px-md', className)}>
+    <View
+      className={cx(
+        'h-[46px] w-full flex-row items-center gap-xs rounded-pill border border-edge bg-glass/glass pl-md',
+        trailing ? 'pr-xs' : 'pr-md',
+        className,
+      )}>
       <Icon name="search" size={17} />
       <TextInput
         placeholder={t('common.search')}
         placeholderTextColor={colors.textPlaceholder}
         selectionColor={colors.accent}
         accessibilityLabel={t('a11y.search')}
-        // Full height of the pill, so the placeholder and the typed text sit on its centre line.
-        className="h-full flex-1 text-ink"
+        // A fixed height a little under the pill's, centred by the pill: tall enough that
+        // nothing is cropped, with the text on the field's own centre line.
+        className="flex-1 text-ink"
         {...input}
-        style={[INPUT_TYPE, input.style]}
+        style={[INPUT_TYPE, SEARCH_INPUT, input.style]}
       />
+      {trailing ? (
+        <IconButton
+          variant="plain"
+          size={36}
+          iconSize={19}
+          name={trailing.icon}
+          label={trailing.label}
+          onPress={trailing.onPress}
+          iconColor={trailing.active ? colors.accent : undefined}
+        />
+      ) : null}
     </View>
   );
 }

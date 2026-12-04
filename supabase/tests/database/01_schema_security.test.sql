@@ -57,7 +57,7 @@ select is(
      and has_function_privilege('authenticated', p.oid, 'execute')),
   array['card_reading', 'card_today', 'clear_conversation', 'clear_memory', 'complete_onboarding', 'delete_my_account', 'draw_card', 'export_my_data', 'f_unaccent',
         'forget_note', 'get_conversation', 'get_me', 'get_memory', 'grant_consent',
-        'journal_days', 'journal_delete', 'journal_get', 'journal_home', 'journal_list', 'journal_restore',
+        'journal_days', 'journal_delete', 'journal_get', 'journal_home', 'journal_list', 'journal_list_oldest', 'journal_restore',
         'journal_save', 'journal_save_message', 'journal_search', 'journal_share', 'journal_unshare',
         'list_conversations',
         'rename_conversation', 'restore_conversation', 'save_context', 'send_feedback', 'stt_available', 'update_profile',

@@ -40,6 +40,8 @@ import {
   X,
   Phone,
   type Icon as PhosphorIcon,
+  SortAscending,
+  SortDescending,
 } from 'phosphor-react-native';
 import type { ColorValue } from 'react-native';
 
@@ -55,7 +57,8 @@ export type IconName =
   | 'calendar' | 'eye' | 'eye-off' | 'gift' | 'heart' | 'shield' | 'back'
   | 'forward' | 'close' | 'check' | 'checks' | 'chevron-down' | 'chevron-right'
   | 'alert' | 'info' | 'refresh' | 'wifi-off' | 'plus' | 'trash' | 'edit'
-  | 'download' | 'star' | 'clock' | 'more' | 'expand' | 'collapse' | 'phone' | 'arrow-right';
+  | 'download' | 'star' | 'clock' | 'more' | 'expand' | 'collapse' | 'phone' | 'arrow-right'
+  | 'sort-newest' | 'sort-oldest';
 
 const MAP: Record<IconName, PhosphorIcon> = {
   chat: ChatCircle,
@@ -103,6 +106,9 @@ const MAP: Record<IconName, PhosphorIcon> = {
   // Expand/collapse pair for the composer.
   expand: ArrowsOutSimple,
   collapse: ArrowsInSimple,
+  // Journal archive order (newest first / oldest first).
+  'sort-newest': SortDescending,
+  'sort-oldest': SortAscending,
 };
 
 export type IconProps = {

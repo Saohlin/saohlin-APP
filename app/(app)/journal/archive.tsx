@@ -22,6 +22,8 @@ import {
   Text,
   TextButton,
   TopBar,
+  toIsoDate,
+  useDatePicker,
   useHeaderInset,
 } from '../../../components/ui';
 import { useI18n } from '../../../i18n';
@@ -80,6 +82,9 @@ type Search =
  * `?day=YYYY-MM-DD` shows one day, `?shared=1` only what is shared with
  * CLAUDIA AI, `?search=1` opens with the search field focused.
  *
+ * Claudia, 18 Oct 2026: find entries by date or read them in date order. A date
+ * picker opens one day; the list can run newest first or oldest first.
+ *
  * Search runs on the server, over decrypted text that never leaves it except
  * as the matching rows; the term is sent in the request body, not the URL.
  */
@@ -94,6 +99,7 @@ export default function JournalArchive() {
 
   const [day, setDay] = useState<string | null>(isIsoDay(params.day) ? params.day : null);
   const [sharedOnly, setSharedOnly] = useState(params.shared === '1');
+  const [oldestFirst, setOldestFirst] = useState(false);
   const [query, setQuery] = useState('');
   const [list, setList] = useState<List>(EMPTY_LIST);
   const [search, setSearch] = useState<Search>({ state: 'idle' });
@@ -101,6 +107,17 @@ export default function JournalArchive() {
 
   const term = searchTerm(query);
   const searching = query.trim().length > 0;
+
+  const datePicker = useDatePicker({
+    value: day ?? undefined,
+    onChange: (iso) => {
+      setQuery('');
+      setDay(iso);
+    },
+    title: t('journal.pickDateTitle'),
+    initial: new Date(),
+    maximumDate: new Date(),
+  });
 
   // ------------------------------------------------------------------- list
 
@@ -112,12 +129,17 @@ export default function JournalArchive() {
   /** One page. In day mode a page can run past the day; what is past it is dropped and paging stops. */
   const fetchPage = useCallback(
     async (before: Cursor | null) => {
-      const page = await listEntries(before ?? (day ? cursorForDay(day) : null), { limit: PAGE, sharedOnly });
+      // One day is always read newest first: its cursor starts at the end of that day.
+      const page = await listEntries(before ?? (day ? cursorForDay(day) : null), {
+        limit: PAGE,
+        sharedOnly,
+        oldestFirst: !day && oldestFirst,
+      });
       if (!day) return { items: page.items, next: page.nextCursor };
       const mine = takeDay(page.items, day);
       return { items: mine.items, next: mine.reachedOlder ? null : page.nextCursor };
     },
-    [day, sharedOnly],
+    [day, sharedOnly, oldestFirst],
   );
 
   const loadFirst = useCallback(
@@ -252,6 +274,16 @@ export default function JournalArchive() {
               </View>
             </ButtonRow>
           )}
+          {day ? null : (
+            <View className="flex-row justify-end">
+              <TextButton
+                title={t(oldestFirst ? 'journal.sortOldest' : 'journal.sortNewest')}
+                icon={oldestFirst ? 'sort-oldest' : 'sort-newest'}
+                tone="secondary"
+                onPress={() => setOldestFirst((v) => !v)}
+              />
+            </View>
+          )}
           {/* Rows are on screen but the last refresh failed. */}
           {list.fault && list.items.length > 0 ? (
             <Banner
@@ -340,6 +372,8 @@ export default function JournalArchive() {
           autoCorrect={false}
           autoCapitalize="none"
           clearButtonMode="while-editing"
+          // Search by date (Claudia, 18 Oct 2026): opens one day's entries.
+          trailing={{ icon: 'calendar', label: t('journal.pickDate'), onPress: datePicker.open, active: !!day }}
         />
       </View>
 
@@ -368,6 +402,7 @@ export default function JournalArchive() {
       />
 
       <JournalToast flash={flash} />
+      {datePicker.picker}
     </Screen>
   );
 }
