@@ -148,55 +148,6 @@ export function MembershipOffer({ gate = false, onClose }: { gate?: boolean; onC
           ) : (
             <TopBar action="close" actionVariant="plain" actionLabel={t('common.close')} onActionPress={onClose} />
           )
-        }
-        footer={
-          <View className="gap-xs pb-lg">
-            <LiquidButton
-              title={t('membership.activate')}
-              onPress={() => void onBuy()}
-              loading={busy === 'buy'}
-              disabled={busy !== null}
-            />
-            <Text variant="caption" tone="tertiary" center className="pt-xxs">
-              {t('membership.renewNoteWithPrice', { price: offer?.price ?? FALLBACK_PRICE })}
-            </Text>
-            {/* One line, in the body font: the display font is too wide for four links side by side.
-               The legal pages open inside the app (Claudia, 20 Nov 2026), and the membership and
-               refund policy is among them: the terms a user needs before buying. */}
-            <View className="flex-row items-center justify-center gap-xs">
-              {links.map(([label, onPress], i) => (
-                <View key={label} className="shrink flex-row items-center gap-xs">
-                  {i > 0 ? (
-                    <Text variant="micro" tone="tertiary">
-                      ·
-                    </Text>
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    hitSlop={10}
-                    disabled={busy !== null}
-                    onPress={onPress}
-                    className="shrink py-xs active:opacity-60">
-                    <Text variant="caption" tone="secondary" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} className="underline">
-                      {label}
-                    </Text>
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-            {gate ? (
-              <Pressable
-                accessibilityRole="button"
-                hitSlop={10}
-                disabled={busy !== null}
-                onPress={() => void signOut()}
-                className="items-center py-xs active:opacity-60">
-                <Text variant="caption" tone="tertiary">
-                  {t('auth.signOut')}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
         }>
         {entitlement.billingProblem ? (
           <Banner
@@ -273,6 +224,54 @@ export function MembershipOffer({ gate = false, onClose }: { gate?: boolean; onC
               </View>
             ))}
           </View>
+        </View>
+        {/* Scrolls with the page (Asma, 5 Dec 2026): not pinned to the bottom. */}
+        <View className="gap-xs pt-lg">
+          <LiquidButton
+            title={t('membership.activate')}
+            onPress={() => void onBuy()}
+            loading={busy === 'buy'}
+            disabled={busy !== null}
+          />
+          <Text variant="caption" tone="tertiary" center className="pt-xxs">
+            {t('membership.renewNoteWithPrice', { price: offer?.price ?? FALLBACK_PRICE })}
+          </Text>
+          {/* One line, in the body font: the display font is too wide for four links side by side.
+             The legal pages open inside the app (Claudia, 20 Nov 2026), and the membership and
+             refund policy is among them: the terms a user needs before buying. */}
+          <View className="flex-row items-center justify-center gap-xs">
+            {links.map(([label, onPress], i) => (
+              <View key={label} className="shrink flex-row items-center gap-xs">
+                {i > 0 ? (
+                  <Text variant="micro" tone="tertiary">
+                    ·
+                  </Text>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={10}
+                  disabled={busy !== null}
+                  onPress={onPress}
+                  className="shrink py-xs active:opacity-60">
+                  <Text variant="caption" tone="secondary" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} className="underline">
+                    {label}
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+          {gate ? (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={10}
+              disabled={busy !== null}
+              onPress={() => void signOut()}
+              className="items-center py-xs active:opacity-60">
+              <Text variant="caption" tone="tertiary">
+                {t('auth.signOut')}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       </Screen>
     </View>
