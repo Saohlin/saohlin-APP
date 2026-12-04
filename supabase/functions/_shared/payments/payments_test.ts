@@ -53,6 +53,7 @@ Deno.test("finds the Supabase user among RevenueCat ids", () => {
 Deno.test("reads an active subscription", () => {
   assertEquals(readSubscriber(sub(), "members", NOW), {
     active: true, product: "saohlin_monthly", store: "app_store", periodEndsAt: "2026-12-31T10:00:00.000Z", willRenew: true,
+    billingIssue: false,
   });
 });
 
@@ -63,7 +64,7 @@ Deno.test("expired, refunded, cancelled, grace period, unknown entitlement", () 
   assertEquals([cancelled.active, cancelled.willRenew], [true, false], "cancelled keeps access to the period end");
   const grace = readSubscriber(sub({ expires_date: "2026-11-30T10:00:00Z", grace_period_expires_date: "2026-12-05T10:00:00Z" },
     { billing_issues_detected_at: "2026-11-30T10:00:00Z" }), "members", NOW);
-  assertEquals([grace.active, grace.willRenew], [true, false], "billing grace period keeps access");
+  assertEquals([grace.active, grace.willRenew, grace.billingIssue], [true, false, true], "billing grace period keeps access, flagged");
   assertEquals(readSubscriber(sub(), "other", NOW).active, false);
   assertEquals(readSubscriber(null, "members", NOW).active, false);
 });
@@ -114,4 +115,19 @@ Deno.test("app sync: unknown subscriber closes access", async () => {
   const { d } = deps({ fetchSubscriber: async () => null });
   const res = await handlePayments({ authorization: "Bearer good-jwt", body: { action: "sync" } }, d);
   assertEquals(res.body.active, false);
+});
+
+Deno.test("webhook: a transfer syncs both accounts, the event recorded once", async () => {
+  const OTHER = "00000000-0000-4000-8000-0000000000b2";
+  const { d, applied, fetched } = deps();
+  const body = { event: { id: "evt-t", type: "TRANSFER", transferred_from: [USER], transferred_to: ["$RCAnonymousID:x", OTHER] } };
+  const res = await handlePayments({ authorization: SECRET, body }, d);
+  assertEquals(res.status, 200);
+  assertEquals(fetched, [OTHER, USER]);
+  assertEquals(applied.map((a) => [a.userId, a.event?.id ?? null]), [[OTHER, "evt-t"], [USER, null]]);
+});
+
+Deno.test("android: a Play Store subscription reads the same way", () => {
+  const s = readSubscriber(sub({}, { store: "play_store" }), "members", NOW);
+  assertEquals([s.active, s.store], [true, "play_store"]);
 });

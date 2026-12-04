@@ -73,6 +73,7 @@ const deps: PaymentsDeps = {
       p_will_renew: s.willRenew,
       p_event_id: event?.id ?? null,
       p_event_type: event?.type ?? null,
+      p_billing_issue: s.billingIssue,
     });
     if (error) throw new Error(`apply_${error.code ?? "failed"}`);
     return data as { ok: boolean; active?: boolean; reason?: string };

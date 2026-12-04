@@ -16,6 +16,8 @@ export type Subscriber = {
   store: string | null;
   periodEndsAt: string | null;
   willRenew: boolean | null;
+  /** Apple or Google could not charge the card; access continues in the grace period. */
+  billingIssue: boolean;
 };
 
 export type ApplyResult = { ok: boolean; active?: boolean; reason?: string; duplicate?: boolean; testAccess?: boolean };
@@ -49,11 +51,27 @@ export function userIdOf(event: Record<string, unknown>): string | null {
   return null;
 }
 
+/**
+ * The users an event touches. A TRANSFER (a purchase restored on another
+ * account) moves the subscription from one user to another: both are synced.
+ */
+export function usersOf(event: Record<string, unknown>): string[] {
+  if (event.type === "TRANSFER") {
+    const all = [
+      ...(Array.isArray(event.transferred_to) ? event.transferred_to : []),
+      ...(Array.isArray(event.transferred_from) ? event.transferred_from : []),
+    ];
+    return [...new Set(all.filter((id): id is string => typeof id === "string" && UUID.test(id)).map((id) => id.toLowerCase()))];
+  }
+  const one = userIdOf(event);
+  return one ? [one] : [];
+}
+
 const time = (v: unknown): number | null => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? Date.parse(v) : null);
 
 /** Reduce RevenueCat's subscriber object to what the app needs. */
 export function readSubscriber(sub: Record<string, unknown> | null, entitlement: string, now: number): Subscriber {
-  const none: Subscriber = { active: false, product: null, store: null, periodEndsAt: null, willRenew: null };
+  const none: Subscriber = { active: false, product: null, store: null, periodEndsAt: null, willRenew: null, billingIssue: false };
   if (!sub) return none;
   const ents = (sub.entitlements ?? {}) as Record<string, Record<string, unknown>>;
   const ent = ents[entitlement];
@@ -72,6 +90,7 @@ export function readSubscriber(sub: Record<string, unknown> | null, entitlement:
     store: typeof s?.store === "string" ? s.store : null,
     periodEndsAt: lifetime || !Number.isFinite(ends) ? null : new Date(ends).toISOString(),
     willRenew: s ? s.unsubscribe_detected_at == null && s.billing_issues_detected_at == null && !refunded : null,
+    billingIssue: active && s?.billing_issues_detected_at != null,
   };
 }
 
@@ -91,12 +110,18 @@ export async function handlePayments(
       return { status: 400, body: { code: "INVALID_INPUT" } };
     }
     if (event.type === "TEST") return { status: 200, body: { ok: true, test: true } };
-    const userId = userIdOf(event);
+    const users = usersOf(event);
     // Not one of ours (an anonymous purchase before logIn): acknowledge so RevenueCat stops retrying.
-    if (!userId) return { status: 200, body: { ok: true, ignored: "no_user" } };
-    const sub = readSubscriber(await deps.fetchSubscriber(userId), await deps.entitlementId(), deps.now());
-    const r = await deps.apply(userId, sub, { id: event.id.slice(0, 200), type: event.type });
-    return { status: 200, body: r.ok ? { ok: true } : { ok: false, ignored: r.reason ?? "unknown" } };
+    if (!users.length) return { status: 200, body: { ok: true, ignored: "no_user" } };
+    const entitlement = await deps.entitlementId();
+    let ok = true;
+    for (const [i, userId] of users.entries()) {
+      const sub = readSubscriber(await deps.fetchSubscriber(userId), entitlement, deps.now());
+      // The event id marks the event as handled; it goes with the first user only.
+      const r = await deps.apply(userId, sub, i === 0 ? { id: event.id.slice(0, 200), type: event.type } : undefined);
+      ok &&= r.ok;
+    }
+    return { status: 200, body: ok ? { ok: true } : { ok: false, ignored: "no_user" } };
   }
 
   // The app: sync the signed-in user after a purchase or restore.
