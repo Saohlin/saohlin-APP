@@ -370,6 +370,11 @@ const ACTIONS: Record<string, (admin: string, p: Payload) => Call> = {
 Object.assign(ACTIONS, {
   // Counts for the Overview: knowledge base and cards (no text, nothing per person).
   "dashboard": (admin: string): Call => ({ fn: "admin_dashboard", args: { p_admin: admin } }),
+  // "Členství a náklady": members, usage and AI costs; counts and sums only.
+  "membership": (admin: string, p: Payload): Call => ({
+    fn: "admin_membership",
+    args: { p_admin: admin, p_days: [7, 30, 90].includes(p.days as number) ? p.days : 30 },
+  }),
   "kb.list": (admin: string, p: Payload): Call => ({
     fn: "admin_kb_list",
     args: {

@@ -80,3 +80,15 @@ Deno.test("a lost placeholder comes back as 409 PLACEHOLDERS", async () => {
   const res = await handle(post("texts.save", { key: "membership.renewNoteWithPrice", locale: "cs", value: "Bez ceny" }));
   assert.deepEqual({ status: res.status, body: await res.json() }, { status: 409, body: { code: "PLACEHOLDERS" } });
 });
+
+Deno.test("membership: period limited to 7, 30 or 90 days", async () => {
+  const { handle, calls } = setup();
+  await handle(post("membership", { days: 7 }));
+  await handle(post("membership", { days: 365 }));
+  await handle(post("membership", {}));
+  assert.deepEqual(calls.map((c) => c.args), [
+    { p_admin: ADMIN, p_days: 7 },
+    { p_admin: ADMIN, p_days: 30 },
+    { p_admin: ADMIN, p_days: 30 },
+  ]);
+});
