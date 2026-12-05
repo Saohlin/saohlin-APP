@@ -43,6 +43,8 @@ const COMPOSER_OPEN_SHARE = 0.7;
  * areas (~195 pt on a 393 × 852 phone, rounded up).
  */
 const COMPOSER_OPEN_RESERVE = 200;
+/** Tallest reading still accepted as one padded line (a line and a half). */
+const ONE_LINE_MAX = Math.round(COMPOSER_LINE * 1.5) + COMPOSER_PAD * 2;
 
 /** How much of the window the keyboard is covering, live. */
 function useKeyboardHeight() {
@@ -278,13 +280,18 @@ export function ChatComposer({
   /** Reset height on send; onContentSizeChange doesn't reliably fire on a programmatic clear. */
   useEffect(() => {
     if (value.length === 0) {
-      setContent(oneLine.current);
+      setContent(Math.min(oneLine.current, ONE_LINE_MAX));
       setOpen(false);
     }
   }, [value]);
 
-  // Never shorter than one padded line, whatever the platform measured.
-  const base = Math.max(oneLine.current, COMPOSER_LINE + COMPOSER_PAD * 2);
+  // One padded line, whatever the platform measured: never shorter, and never
+  // taller than a line and a half (a stale reading after a send once stuck the
+  // empty field at full height until the app was restarted, Claudia 4 Dec 2026).
+  const base = Math.min(
+    Math.max(oneLine.current, COMPOSER_LINE + COMPOSER_PAD * 2),
+    ONE_LINE_MAX,
+  );
   /**
    * Fallback height from hard line breaks, for Android builds where
    * onContentSizeChange stops firing on a multiline field with an explicit height.
@@ -356,7 +363,15 @@ export function ChatComposer({
           // placeholder is cut off.
           if ((value.length === 0 || oneLine.current === 0) && raw < COMPOSER_LINE + COMPOSER_PAD * 2) barePadding.current = true;
           const h = raw + (barePadding.current ? COMPOSER_PAD * 2 : 0);
-          if (value.length === 0 || oneLine.current === 0) oneLine.current = h;
+          // After a send the field is cleared, but iOS can still report the old,
+          // tall text a moment later. An empty field is one line: a reading taller
+          // than that is stale and is neither learnt as the line height nor applied.
+          if (value.length === 0) {
+            if (h <= ONE_LINE_MAX) oneLine.current = h;
+            setContent(Math.min(h, ONE_LINE_MAX));
+            return;
+          }
+          if (oneLine.current === 0 && h <= ONE_LINE_MAX) oneLine.current = h;
           setContent(h);
         }}
         editable={!disabled}
