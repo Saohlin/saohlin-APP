@@ -1,4 +1,5 @@
 import { Image, type ImageSource } from 'expo-image';
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { cx } from '../../../components/ui';
@@ -41,6 +42,14 @@ export function CardArt({
   const radius = Math.max(6, Math.round(width * 0.08));
   const label = faceDown ? t('cards.faceDown') : (name ?? '');
   const source = faceDown ? CARD_BACK : uri ? { uri } : null;
+  /**
+   * Claudia's artwork files have a transparent margin and transparent corners
+   * around her card. The lavender box is only a placeholder while the image loads;
+   * behind a loaded image it showed through that margin as an extra coloured edge.
+   */
+  const key = faceDown ? 'back' : (uri ?? '');
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const placeholder = !source || loadedKey !== key;
 
   return (
     <Pressable
@@ -52,14 +61,15 @@ export function CardArt({
       className={cx(onPress && 'active:opacity-85', className)}>
       <View
         style={[{ width, height, borderRadius: radius }, glow ? shadow.lg : shadow.sm]}
-        // No border around the card (Claudia, 30 Nov 2026): the artwork runs to its edge.
-        className="overflow-hidden bg-brand-lavender">
+        // No border around the card (Claudia, 30 Nov 2026).
+        className={cx('overflow-hidden', placeholder && 'bg-brand-lavender')}>
         {source ? (
           <Image
             source={source}
             contentFit="cover"
             transition={200}
             cachePolicy="memory-disk"
+            onLoad={() => setLoadedKey(key)}
             style={{ width: '100%', height: '100%' }}
             accessibilityIgnoresInvertColors
           />
