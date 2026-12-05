@@ -52,7 +52,8 @@ export function CardArt({
       className={cx(onPress && 'active:opacity-85', className)}>
       <View
         style={[{ width, height, borderRadius: radius }, glow ? shadow.lg : shadow.sm]}
-        className={cx('overflow-hidden border bg-brand-lavender', glow ? 'border-edge-subtle' : 'border-edge')}>
+        // No border around the card (Claudia, 30 Nov 2026): the artwork runs to its edge.
+        className="overflow-hidden bg-brand-lavender">
         {source ? (
           <Image
             source={source}
