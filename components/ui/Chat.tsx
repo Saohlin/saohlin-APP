@@ -2,6 +2,7 @@ import { haptic } from '../../lib/haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Easing,
   Keyboard,
@@ -77,6 +78,7 @@ export function ChatBubble({
   text,
   label,
   onListen,
+  listen = 'idle',
   onCopy,
   onLongPress,
   showActions,
@@ -88,6 +90,8 @@ export function ChatBubble({
   /** Sender label override; the chat passes the user's display name. */
   label?: string;
   onListen?: () => void;
+  /** Voice reply state of this answer (docs/voice/VOICE_REPLIES.md 5.3). */
+  listen?: 'idle' | 'loading' | 'playing' | 'paused';
   onCopy?: () => void;
   /** Long press on the bubble opens the message's own menu (copy, save to the journal). */
   onLongPress?: () => void;
@@ -161,15 +165,30 @@ export function ChatBubble({
             </Text>
             {!mine && showActions ? (
               <View className="-mr-xxs -mt-xxs flex-row gap-xs">
-                <IconButton
-                  variant="plain"
-                  size={28}
-                  iconSize={17}
-                  iconColor={colors.textSecondary}
-                  name="speaker"
-                  label={t('chat.listen')}
-                  onPress={onListen}
-                />
+                {listen === 'loading' ? (
+                  // Tapping the spinner cancels.
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('chat.listenLoading')}
+                    onPress={onListen}
+                    hitSlop={6}
+                    className="h-[28px] w-[28px] items-center justify-center">
+                    <ActivityIndicator size="small" color={colors.accent} />
+                  </Pressable>
+                ) : (
+                  <IconButton
+                    variant="plain"
+                    size={28}
+                    iconSize={17}
+                    iconColor={listen === 'idle' ? colors.textSecondary : colors.accent}
+                    name={listen === 'playing' ? 'pause' : 'speaker'}
+                    label={t(listen === 'playing' ? 'chat.listenPause' : listen === 'paused' ? 'chat.listenResume' : 'chat.listen')}
+                    onPress={() => {
+                      if (listen !== 'idle') haptic.tap();
+                      onListen?.();
+                    }}
+                  />
+                )}
                 <IconButton
                   variant="plain"
                   size={28}
@@ -182,6 +201,12 @@ export function ChatBubble({
               </View>
             ) : null}
           </View>
+          {/* EU AI Act Art. 50: the voice is visibly marked as AI while it is in use. */}
+          {!mine && listen !== 'idle' ? (
+            <Text variant="caption" className="-mt-xs px-md pb-sm">
+              {t('chat.aiVoiceLabel')}
+            </Text>
+          ) : null}
         </Pressable>
         {footer}
       </View>

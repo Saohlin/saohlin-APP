@@ -2,6 +2,11 @@
 // moments). Called every minute by the database (ops.memory_tick) when the
 // queue has work, never by the app.
 //
+// Body {"task":"tts_cleanup"} (ops.tts_tick, every 10 minutes when something
+// waits): remove voice-reply audio files queued for deletion and retry ElevenLabs
+// history items that could not be deleted at once (_shared/tts). Needs
+// ELEVENLABS_API_KEY as well.
+//
 // Deployed with JWT verification off (it is not a user endpoint); the caller
 // must present the shared secret instead. Secrets: JOBS_SECRET (also stored in
 // Vault as `jobs_secret`), OPENAI_API_KEY. SUPABASE_URL and
@@ -11,6 +16,8 @@ import { OpenAI } from "../_shared/chat/openai.ts";
 import { supabaseDb } from "../_shared/chat/supabaseDb.ts";
 import { log } from "../_shared/chat/log.ts";
 import { runJobs } from "../_shared/memory/worker.ts";
+import { runCleanup } from "../_shared/tts/tts.ts";
+import { cleanupDeps } from "../_shared/tts/deps.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -38,10 +45,16 @@ Deno.serve(async (req) => {
   if (secret.length < 24 || !(await same(req.headers.get("x-jobs-secret") ?? "", secret))) {
     return json(401, { code: "UNAUTHENTICATED" });
   }
-  const work = runJobs({ db, ai }).catch((e) => {
-    log("jobs.crashed", { code: (e as { code?: string })?.code ?? "unknown" });
-    return null;
-  });
+  const task = ((await req.json().catch(() => ({}))) as { task?: unknown }).task;
+  const work = task === "tts_cleanup"
+    ? runCleanup(cleanupDeps(service)).then((r) => (log("tts.cleanup", r), r)).catch((e) => {
+      log("tts.cleanup_crashed", { code: (e as { message?: string })?.message ?? "unknown" });
+      return null;
+    })
+    : runJobs({ db, ai }).catch((e) => {
+      log("jobs.crashed", { code: (e as { code?: string })?.code ?? "unknown" });
+      return null;
+    });
   // The database does not wait for the answer: reply now, finish in the background.
   // deno-lint-ignore no-explicit-any
   const rt = (globalThis as any).EdgeRuntime;

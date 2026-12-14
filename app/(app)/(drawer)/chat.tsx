@@ -33,6 +33,7 @@ import {
 import { useI18n, type Dictionary, type Path } from '../../../i18n';
 import { crisisResources } from '../../../lib/api/chat';
 import { sttAvailable } from '../../../lib/api/stt';
+import { ttsAvailable, type TtsErrorCode } from '../../../lib/api/tts';
 import { JournalError, saveMessage } from '../../../lib/api/journal';
 import { copyText } from '../../../lib/clipboard';
 import type { Notice, UiMessage } from '../../../lib/chat/reducer';
@@ -43,6 +44,7 @@ import { journalStore } from '../../../lib/journal/store';
 import { MAX_NOTE_CHARS } from '../../../lib/api/marks';
 import { useAnswerMarks } from '../../../lib/chat/useAnswerMarks';
 import { dictationInstalled, MAX_SECONDS, useDictation, WARN_BEFORE_SECONDS, type DictationProblem } from '../../../lib/chat/useDictation';
+import { replyAudioInstalled, useReplyAudio, type ListenPhase } from '../../../lib/chat/useReplyAudio';
 
 /** The thinking copy changes after this long without a first sentence. */
 const THINKING_LONG_MS = 4000;
@@ -54,6 +56,23 @@ const MAX_MESSAGE_CHARS = 4000;
 const MAX_VOICE_MESSAGE_CHARS = 10000;
 
 /** What to tell the user when a voice message did not become text. `denied` has its own dialog. */
+/** Voice replies: the message for each problem (docs/voice/VOICE_REPLIES.md 5.4). */
+const LISTEN_PROBLEM: Record<TtsErrorCode, Path<Dictionary>> = {
+  DAILY_LIMIT: 'chat.listenDailyLimit',
+  RATE_LIMITED: 'chat.listenBusy',
+  TTS_BUSY: 'chat.listenBusy',
+  PART_NOT_READY: 'chat.listenBusy',
+  OFFLINE: 'chat.listenOffline',
+  NOT_AVAILABLE: 'chat.listenUnavailable',
+  TTS_QUOTA: 'chat.listenUnavailable',
+  AI_PAUSED: 'chat.listenUnavailable',
+  TOO_LONG: 'chat.listenTooLong',
+  NOT_FOUND: 'chat.listenFailed',
+  TTS_FAILED: 'chat.listenFailed',
+  INVALID_INPUT: 'chat.listenFailed',
+  UNAUTHENTICATED: 'chat.listenFailed',
+};
+
 const VOICE_PROBLEM: Partial<Record<DictationProblem, Path<Dictionary>>> = {
   tooShort: 'chat.voiceTooShort',
   NO_SPEECH: 'chat.voiceNoSpeech',
@@ -147,10 +166,44 @@ export default function Chat() {
     // `interrupted` needs no message: the bar above the composer offers the saved recording.
     if (voiceProblem !== 'interrupted') dismissProblem();
   }, [voiceProblem, dismissProblem, t]);
+  // Voice replies (docs/voice/VOICE_REPLIES.md): the speaker under an answer plays it in
+  // Claudia's voice. "Připravujeme" until the server says this account may listen
+  // (tts.access: testers first, then everyone) and the build has the audio module.
+  const [listenAvailable, setListenAvailable] = useState(false);
+  useEffect(() => {
+    if (!replyAudioInstalled) return;
+    let live = true;
+    void ttsAvailable().then((ok) => live && setListenAvailable(ok)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const replyAudio = useReplyAudio((code) =>
+    setToast({ tone: code === 'DAILY_LIMIT' || code === 'OFFLINE' ? 'warning' : 'error', message: t(LISTEN_PROBLEM[code]) }),
+  );
+  const { stop: stopListening } = replyAudio;
+  // Another conversation: the answer being read belongs to the old one.
+  useEffect(() => {
+    stopListening();
+  }, [state.conversationId, stopListening]);
+  const listenTo = useCallback(
+    (m: UiMessage) => {
+      if (!listenAvailable) return inProgress();
+      if (m.id) replyAudio.toggle(m.id);
+    },
+    [listenAvailable, inProgress, replyAudio],
+  );
+  const listenPhase = (m: UiMessage): ListenPhase =>
+    m.id && replyAudio.state.messageId === m.id ? replyAudio.state.phase : 'idle';
+
   const onMic = () => {
     if (!voiceAvailable) return inProgress();
     if (dictation.phase === 'recording') void dictation.stop();
-    else if (dictation.phase === 'idle') void dictation.start();
+    else if (dictation.phase === 'idle') {
+      // Dictation and a reply being read never run together.
+      stopListening();
+      void dictation.start();
+    }
   };
 
   // Testing mode (C6): finished answers carry the four marks on tester accounts.
@@ -427,7 +480,8 @@ export default function Chat() {
             failedMessage={t(failureCopy(state.notice, !!m.id))}
             heldMessage={t('chat.held')}
             onCopy={copyQuietly}
-            onListen={inProgress}
+            onListen={() => listenTo(m)}
+            listen={listenPhase(m)}
             onMenu={setPicked}
             onOpenEntry={(id) => router.push({ pathname: '/journal/[id]', params: { id } })}
             footer={marksFor(m)}
@@ -595,6 +649,7 @@ function MessageView({
   heldMessage,
   onCopy,
   onListen,
+  listen,
   onMenu,
   onOpenEntry,
   footer,
@@ -607,6 +662,7 @@ function MessageView({
   heldMessage: string;
   onCopy: (text: string) => void;
   onListen: () => void;
+  listen: ListenPhase;
   onMenu: (m: UiMessage) => void;
   onOpenEntry: (id: string) => void;
   /** The testing marks under a finished answer, on tester accounts. */
@@ -630,6 +686,7 @@ function MessageView({
         showActions={m.status === 'done'}
         onCopy={() => onCopy(m.text)}
         onListen={onListen}
+        listen={listen}
         onLongPress={menu}
         footer={footer}
       />

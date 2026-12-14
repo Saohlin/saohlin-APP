@@ -28,6 +28,7 @@ import {
   MagnifyingGlass,
   Microphone,
   NotePencil,
+  Pause,
   PencilSimple,
   Plus,
   ShieldCheck,
@@ -58,7 +59,7 @@ export type IconName =
   | 'forward' | 'close' | 'check' | 'checks' | 'chevron-down' | 'chevron-right'
   | 'alert' | 'info' | 'refresh' | 'wifi-off' | 'plus' | 'trash' | 'edit'
   | 'download' | 'star' | 'clock' | 'more' | 'expand' | 'collapse' | 'phone' | 'arrow-right'
-  | 'sort-newest' | 'sort-oldest';
+  | 'sort-newest' | 'sort-oldest' | 'pause';
 
 const MAP: Record<IconName, PhosphorIcon> = {
   chat: ChatCircle,
@@ -74,6 +75,7 @@ const MAP: Record<IconName, PhosphorIcon> = {
   // The arrow on a call to action, e.g. the card's "Chci svůj výklad" button.
   'arrow-right': ArrowRight,
   speaker: SpeakerHigh,
+  pause: Pause,
   copy: Copy,
   phone: Phone,
   lock: LockSimple,

@@ -417,6 +417,18 @@ enabled = true
 # the user id only from it, and only reads a recording in that user's folder.
 verify_jwt = true
 
+[functions.tts]
+enabled = true
+# Voice replies (docs/voice/VOICE_REPLIES.md): POST {messageId} starts, {job} asks
+# how far it is. The gateway checks the JWT; the function verifies it again and
+# takes the user id only from it.
+verify_jwt = true
+
+[functions.tts-part]
+enabled = true
+# One ready part of a voice reply, downloaded by the phone with its login.
+verify_jwt = true
+
 [functions.payments]
 enabled = true
 # Subscriptions. Off: RevenueCat's webhook carries a shared secret, not a JWT.
