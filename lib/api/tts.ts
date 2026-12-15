@@ -19,6 +19,14 @@ const url = process.env.EXPO_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!;
 
 const CALL_TIMEOUT_MS = 15_000;
+
+/**
+ * Run the voice functions in Frankfurt, next to the database and storage. Without it,
+ * Supabase runs a function at the edge nearest the phone; from far away every database
+ * step then crosses continents (measured 15 Dec from Pakistan: 300-800 ms per step).
+ * https://supabase.com/docs/guides/functions/regional-invocation
+ */
+const FUNCTION_REGION = 'eu-central-1';
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 
 /** The server's codes (supabase/functions/_shared/tts/tts.ts), plus the phone's own. */
@@ -27,10 +35,25 @@ export type TtsErrorCode =
   | 'RATE_LIMITED' | 'DAILY_LIMIT' | 'TTS_BUSY' | 'TTS_QUOTA' | 'TTS_FAILED' | 'PART_NOT_READY' | 'OFFLINE';
 
 export type TtsError = { kind: 'error'; code: TtsErrorCode; retryable: boolean };
-export type TtsStart = { kind: 'saved'; url: string } | { kind: 'job'; job: string; parts: number | null } | TtsError;
-export type TtsProgress =
-  | { kind: 'progress'; status: 'generating' | 'ready'; partsReady: number; partsTotal: number | null }
+/**
+ * `urls`: short-lived Storage links to the parts that are ready, in order (servers from
+ * 15 Dec). The phone downloads them directly; without them it falls back to tts-part.
+ */
+/** Server milliseconds per step (auth, begin, el, upload, part0, link), for the dev log. */
+export type TtsTiming = Record<string, number>;
+export type TtsStart =
+  | { kind: 'saved'; url: string; timing?: TtsTiming }
+  | { kind: 'job'; job: string; parts: number | null; partsReady: number; urls: string[]; timing?: TtsTiming }
   | TtsError;
+export type TtsProgress =
+  | { kind: 'progress'; status: 'generating' | 'ready'; partsReady: number; partsTotal: number | null; urls: string[] }
+  | TtsError;
+
+const timingOf = (v: unknown): TtsTiming | undefined =>
+  v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).filter(([, n]) => typeof n === 'number')) as TtsTiming) : undefined;
+
+const links = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((u): u is string => typeof u === 'string' && u.startsWith('https://')) : [];
 
 const CODES = new Set<string>([
   'UNAUTHENTICATED', 'INVALID_INPUT', 'NOT_AVAILABLE', 'AI_PAUSED', 'NOT_FOUND', 'TOO_LONG',
@@ -46,7 +69,7 @@ export async function ttsAvailable(): Promise<boolean> {
 async function headers(): Promise<Record<string, string> | null> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  return token ? { Authorization: `Bearer ${token}`, apikey: anonKey } : null;
+  return token ? { Authorization: `Bearer ${token}`, apikey: anonKey, 'x-region': FUNCTION_REGION } : null;
 }
 
 async function call(body: Record<string, string>): Promise<{ status: number; json: Record<string, unknown> } | TtsError> {
@@ -62,6 +85,10 @@ async function call(body: Record<string, string>): Promise<{ status: number; jso
       signal: controller.signal,
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (__DEV__) {
+      // eslint-disable-next-line no-console
+      console.log(`[tts]   function ran in ${res.headers.get('x-sb-edge-region') ?? '?'}`);
+    }
     return { status: res.status, json };
   } catch (e) {
     // An abort is our timeout; anything else is the network.
@@ -81,9 +108,16 @@ function asError(status: number, json: Record<string, unknown>): TtsError {
 export async function requestReplyAudio(messageId: string): Promise<TtsStart> {
   const r = await call({ messageId });
   if ('kind' in r) return r;
-  if (r.status === 200 && typeof r.json.saved === 'string') return { kind: 'saved', url: r.json.saved };
+  if (r.status === 200 && typeof r.json.saved === 'string') return { kind: 'saved', url: r.json.saved, timing: timingOf(r.json.timing) };
   if (r.status === 200 && typeof r.json.job === 'string') {
-    return { kind: 'job', job: r.json.job, parts: typeof r.json.parts === 'number' ? r.json.parts : null };
+    return {
+      kind: 'job',
+      job: r.json.job,
+      parts: typeof r.json.parts === 'number' ? r.json.parts : null,
+      partsReady: typeof r.json.partsReady === 'number' ? r.json.partsReady : 0,
+      urls: links(r.json.urls),
+      timing: timingOf(r.json.timing),
+    };
   }
   return asError(r.status, r.json);
 }
@@ -98,6 +132,7 @@ export async function partStatus(job: string): Promise<TtsProgress> {
       status: r.json.status,
       partsReady: typeof r.json.partsReady === 'number' ? r.json.partsReady : 0,
       partsTotal: typeof r.json.partsTotal === 'number' ? r.json.partsTotal : null,
+      urls: links(r.json.urls),
     };
   }
   return asError(r.status, r.json);
@@ -144,6 +179,11 @@ export async function downloadPart(job: string, index: number, signal?: AbortSig
   const h = await headers();
   if (!h) return { kind: 'error', code: 'UNAUTHENTICATED', retryable: false };
   return download(`${url}/functions/v1/tts-part?job=${encodeURIComponent(job)}&i=${index}`, `${job}-${index}.mp3`, h, signal);
+}
+
+/** One ready part from its Storage link (no login needed: the link itself is the permission). */
+export async function downloadPartLink(link: string, job: string, index: number, signal?: AbortSignal): Promise<File | TtsError> {
+  return download(link, `${job}-${index}.mp3`, null, signal);
 }
 
 /** The saved answer (a signed link, valid for an hour), as a local file. */

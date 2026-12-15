@@ -1,9 +1,12 @@
 // Voice replies: a CLAUDIA AI answer read aloud in Claudia's cloned voice.
 // Plan: docs/voice/VOICE_REPLIES.md (version 3.1).
 //
-//   POST /functions/v1/tts      {messageId}  → {saved: url} | {job, parts}     (handleStart)
-//   POST /functions/v1/tts      {job}        → {status, partsReady, ...}       (handleStatus)
-//   GET  /functions/v1/tts-part?job=&i=      → audio/mpeg of one part          (handlePart)
+//   POST /functions/v1/tts  {messageId} → {saved: url} | {job, parts, partsReady, urls}  (handleStart)
+//                                         answers once part 0 is saved, with its link
+//   POST /functions/v1/tts  {job}       → {status, partsReady, partsTotal, urls}       (handleStatus)
+//   GET  /functions/v1/tts-part?job=&i= → audio/mpeg of one part (builds before 15 Dec) (handlePart)
+//   `urls` are short-lived Storage links to the ready parts, in order; the phone downloads
+//   them directly (no second function, no login check per part).
 //   jobs function, task tts_cleanup          → files and history ids removed   (runCleanup)
 //
 // The text never comes from the phone: public.tts_begin reads the caller's own
@@ -76,10 +79,14 @@ export interface TtsDeps {
   upload(path: string, audio: Uint8Array): Promise<void>;
   download(path: string): Promise<Uint8Array | null>;
   signedUrl(path: string): Promise<string | null>;
+  /** Short-lived links to several files at once, in order; null where a file is missing. */
+  signedUrls(paths: string[]): Promise<(string | null)[]>;
   logCall(userId: string, messageId: string, call: CallLog): Promise<void>;
   /** Run after the response (EdgeRuntime.waitUntil in production). */
   later(p: Promise<unknown>): void;
   sleep?(ms: number): Promise<void>;
+  /** How long POST /tts waits for part 0 before answering without it (ms). */
+  firstPartWaitMs?: number;
   random?(): number;
   now?(): number;
 }
@@ -199,9 +206,47 @@ function gateFailure(code: TtsCode, extra: { retryAfterSeconds?: number; maxChar
   return fail(status, code, code === "RATE_LIMITED", more);
 }
 
+/** Links to the ready parts (0..ready-1) of a job, for the phone to download straight from Storage. */
+async function readyLinks(deps: TtsDeps, userId: string, job: string, ready: number): Promise<string[]> {
+  if (ready <= 0) return [];
+  const paths = Array.from({ length: ready }, (_, i) => partPath(userId, job, i));
+  const urls = await deps.signedUrls(paths).catch(() => [] as (string | null)[]);
+  // Only an unbroken run from part 0: a gap would make the phone play out of order.
+  const out: string[] = [];
+  for (const u of urls) {
+    if (!u) break;
+    out.push(u);
+  }
+  return out;
+}
+
+/** Where a job stands, with links to its ready parts. */
+async function progress(deps: TtsDeps, userId: string, job: string): Promise<JsonResponse> {
+  let st: JobState | null;
+  try {
+    st = await deps.state(userId, job);
+  } catch {
+    return fail(502, "TTS_FAILED", true);
+  }
+  if (!st) return fail(404, "NOT_FOUND", false);
+  if (st.status === "failed") return fail(502, "TTS_FAILED", true);
+  const urls = await readyLinks(deps, userId, job, st.partsReady);
+  return { status: 200, body: { job, parts: st.partsTotal, status: st.status, partsReady: st.partsReady, partsTotal: st.partsTotal, urls } };
+}
+
 export async function handleStart(deps: TtsDeps, userId: string, messageId: unknown): Promise<JsonResponse> {
   if (!isUuid(messageId)) return fail(400, "INVALID_INPUT", false);
   const message = messageId.toLowerCase();
+
+  // Milliseconds per step, returned as `timing` (ids and numbers only) so slow steps show up.
+  const clock = deps.now ?? (() => Date.now());
+  const timing: Record<string, number> = {};
+  let mark = clock();
+  const lap = (name: string) => {
+    const t = clock();
+    timing[name] = t - mark;
+    mark = t;
+  };
 
   let gate: BeginResult;
   try {
@@ -209,13 +254,19 @@ export async function handleStart(deps: TtsDeps, userId: string, messageId: unkn
   } catch {
     return fail(502, "TTS_FAILED", true);
   }
+  lap("begin");
   if (!gate.ok) return gateFailure(gate.code, gate);
 
   if ("saved" in gate) {
     const url = await deps.signedUrl(gate.saved).catch(() => null);
-    return url ? { status: 200, body: { saved: url } } : fail(502, "TTS_FAILED", true);
+    lap("link");
+    return url ? { status: 200, body: { saved: url, timing } } : fail(502, "TTS_FAILED", true);
   }
-  if (!gate.isNew) return { status: 200, body: { job: gate.job, parts: gate.parts } };
+  // Someone (another tap, another phone) is making it: join, with whatever is ready.
+  if (!gate.isNew) {
+    const p = await progress(deps, userId, gate.job);
+    return p.status === 200 ? p : { status: 200, body: { job: gate.job, parts: gate.parts } };
+  }
 
   const text = speakableText(gate.text, gate.replacements ?? {});
   if (!text) {
@@ -225,12 +276,34 @@ export async function handleStart(deps: TtsDeps, userId: string, messageId: unkn
   const parts = gate.mode === "whole" ? [text] : splitParts(text);
   try {
     await deps.setParts(gate.job, parts.length);
+    lap("setParts");
   } catch {
     await deps.finish(gate.job, false).catch(() => {});
     return fail(502, "TTS_FAILED", true);
   }
-  deps.later(makeParts(deps, userId, message, gate.job, gate, parts));
-  return { status: 200, body: { job: gate.job, parts: parts.length } };
+  // Answer as soon as part 0 is saved (about a second of ElevenLabs time), with its link, so
+  // the phone can start at once instead of asking again and again. The rest is made after
+  // the answer has gone. If part 0 takes unusually long, answer without it; the phone asks.
+  let firstDone!: (ok: boolean) => void;
+  const first = new Promise<boolean>((r) => (firstDone = r));
+  const work = makeParts(deps, userId, message, gate.job, gate, parts, (i) => i === 0 && firstDone(true), timing)
+    .finally(() => firstDone(false));
+  deps.later(work);
+  const wait = deps.firstPartWaitMs ?? 20_000;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const timer = new Promise<boolean>((r) => (timeout = setTimeout(() => r(false), wait)));
+  const ok = await Promise.race([first, timer]);
+  clearTimeout(timeout);
+  lap("part0");
+  const base = { job: gate.job, parts: parts.length, timing };
+  if (!ok) {
+    const st = await deps.state(userId, gate.job).catch(() => null);
+    if (st?.status === "failed") return fail(502, "TTS_FAILED", true);
+    return { status: 200, body: { ...base, partsReady: 0, partsTotal: parts.length, urls: [] } };
+  }
+  const urls = await readyLinks(deps, userId, gate.job, 1);
+  lap("link");
+  return { status: 200, body: { ...base, status: "generating", partsReady: urls.length, partsTotal: parts.length, urls } };
 }
 
 // The background work: every part in order, then the joined file ------------------------------
@@ -259,6 +332,8 @@ export async function makeParts(
   job: string,
   s: JobSettings,
   parts: string[],
+  onPart?: (index: number) => void,
+  timing?: Record<string, number>,
 ): Promise<void> {
   const now = deps.now ?? (() => Date.now());
   const t0 = now();
@@ -268,8 +343,12 @@ export async function makeParts(
   try {
     for (let i = 0; i < parts.length; i++) {
       const body = requestBody(s, parts[i], previousText(parts, i), nextText(parts, i));
+      const t0 = now();
       const res = await speakOnce(deps, s.voiceId, body);
-      await forget(deps, res.historyItemId);
+      if (i === 0 && timing) timing.el = now() - t0;
+      // The history delete does not hold up part 0: the phone is waiting for it.
+      if (i === 0) deps.later(forget(deps, res.historyItemId));
+      else await forget(deps, res.historyItemId);
       if (!res.ok || !res.audio || res.audio.length === 0) {
         errorCode = res.providerCode ? `el_${res.providerCode}`.slice(0, 64) : `http_${res.status}`;
         break;
@@ -280,8 +359,11 @@ export async function makeParts(
         errorCode = "not_marked";
         break;
       }
+      const t1 = now();
       await deps.upload(partPath(userId, job, i), marked);
+      if (i === 0 && timing) timing.upload = now() - t1;
       await deps.partDone(job, i);
+      onPart?.(i);
       raw.push(res.audio);
     }
 
@@ -308,15 +390,11 @@ export async function makeParts(
 
 export async function handleStatus(deps: TtsDeps, userId: string, job: unknown): Promise<JsonResponse> {
   if (!isUuid(job)) return fail(400, "INVALID_INPUT", false);
-  let st: JobState | null;
-  try {
-    st = await deps.state(userId, job.toLowerCase());
-  } catch {
-    return fail(502, "TTS_FAILED", true);
-  }
-  if (!st) return fail(404, "NOT_FOUND", false);
-  if (st.status === "failed") return fail(502, "TTS_FAILED", true);
-  return { status: 200, body: { status: st.status, partsReady: st.partsReady, partsTotal: st.partsTotal } };
+  const p = await progress(deps, userId, job.toLowerCase());
+  if (p.status !== 200) return p;
+  // Same fields as before (status, partsReady, partsTotal) plus the links.
+  const { status, partsReady, partsTotal, urls } = p.body;
+  return { status: 200, body: { status, partsReady, partsTotal, urls } };
 }
 
 // GET /tts-part?job=&i= -------------------------------------------------------------------------

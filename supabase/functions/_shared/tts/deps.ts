@@ -12,6 +12,8 @@ const OUTPUT_FORMAT = "mp3_44100_64";
 /** One part is at most ~1,500 characters: a few seconds. Generous. */
 const SPEAK_TIMEOUT_MS = 30_000;
 const SIGNED_URL_SECONDS = 3600;
+/** Links to single parts: only needed while the answer is being played. */
+const PART_URL_SECONDS = 600;
 
 export function serviceClient(): SupabaseClient {
   return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
@@ -99,6 +101,12 @@ export function ttsDeps(db: SupabaseClient): TtsDeps {
     async signedUrl(path) {
       const { data, error } = await bucket().createSignedUrl(path, SIGNED_URL_SECONDS);
       return error ? null : data?.signedUrl ?? null;
+    },
+    async signedUrls(paths) {
+      const { data, error } = await bucket().createSignedUrls(paths, PART_URL_SECONDS);
+      if (error || !data) return paths.map(() => null);
+      const byPath = new Map(data.map((d) => [d.path, d.error ? null : d.signedUrl]));
+      return paths.map((p) => byPath.get(p) ?? null);
     },
     later,
   };

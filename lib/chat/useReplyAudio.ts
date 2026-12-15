@@ -24,6 +24,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   clearReplyAudioFiles,
   downloadPart,
+  downloadPartLink,
   downloadSaved,
   isTtsError,
   partStatus,
@@ -142,6 +143,9 @@ export function useReplyAudio(onProblem: (code: TtsErrorCode) => void): ReplyAud
     trace('audio mode set');
     const first = await requestReplyAudio(messageId);
     trace(`tts answered: ${isTtsError(first) ? first.code : first.kind === 'saved' ? 'saved copy' : `job, ${first.parts} parts`}`);
+    if (!isTtsError(first) && first.timing) {
+      trace(`  server ms: ${Object.entries(first.timing).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+    }
     if (!live()) return;
     if (isTtsError(first)) return fail(first);
 
@@ -201,9 +205,11 @@ export function useReplyAudio(onProblem: (code: TtsErrorCode) => void): ReplyAud
       return;
     }
 
-    // A job: ask which parts are ready, download each as soon as it is, in order.
+    // A job: the server answered once part 0 was saved, with links to the ready parts.
+    // For the rest, ask which parts are ready and download each as soon as it is, in order.
     const job = first.job;
-    let ready = 0;
+    let urls = first.urls;
+    let ready = Math.max(first.partsReady, urls.length);
     let lastProgress = Date.now();
     for (let i = 0; total === null || i < total; i++) {
       while (ready <= i) {
@@ -220,6 +226,7 @@ export function useReplyAudio(onProblem: (code: TtsErrorCode) => void): ReplyAud
           return fail(p);
         }
         total = p.partsTotal ?? total;
+        if (p.urls.length > urls.length) urls = p.urls;
         if (p.partsReady > ready) {
           ready = p.partsReady;
           lastProgress = Date.now();
@@ -229,11 +236,13 @@ export function useReplyAudio(onProblem: (code: TtsErrorCode) => void): ReplyAud
         }
       }
       // One retry per part, then the error.
-      trace(`download part ${i}`);
-      let file = await downloadPart(job, i, controller.signal);
+      // Straight from Storage when the server sent a link; else through tts-part (older servers).
+      const get = () => (urls[i] ? downloadPartLink(urls[i], job, i, controller.signal) : downloadPart(job, i, controller.signal));
+      trace(`download part ${i}${urls[i] ? ' (link)' : ''}`);
+      let file = await get();
       trace(`part ${i} ${isTtsError(file) ? 'FAILED' : `downloaded, ${file.size} B`}`);
       if (!live()) return;
-      if (isTtsError(file)) file = await downloadPart(job, i, controller.signal);
+      if (isTtsError(file)) file = await get();
       if (!live()) return;
       if (isTtsError(file)) return fail(file);
       append(file);

@@ -9,6 +9,14 @@ import {
 import { audioFrames } from "./parts.ts";
 
 const eq = (a: unknown, b: unknown, m?: string) => deepStrictEqual(a, b, m);
+/** The step timings are numbers that change from run to run: checked for shape only. */
+const noTiming = <T extends { body: Record<string, unknown> }>(r: T): T => {
+  if ("timing" in r.body) {
+    ok(Object.values(r.body.timing as Record<string, unknown>).every((v) => typeof v === "number"));
+    delete r.body.timing;
+  }
+  return r;
+};
 const U = "11111111-1111-4111-8111-111111111111";
 const M = "33333333-3333-4333-8333-333333333333";
 const J = "44444444-4444-4444-8444-444444444444";
@@ -67,6 +75,7 @@ function fake(over: Partial<TtsDeps> = {}, speakWith?: (n: number) => SpeakResul
     upload: (p, a) => (uploads.set(p, a), Promise.resolve()),
     download: (p) => Promise.resolve(uploads.get(p) ?? null),
     signedUrl: (p) => Promise.resolve(`https://signed/${p}`),
+    signedUrls: (ps) => Promise.resolve(ps.map((p) => (uploads.has(p) ? `https://signed/${p}` : null))),
     logCall: (_u, _m, c) => (calls.push(c), Promise.resolve()),
     later: (p) => void pending.push(p),
     sleep: () => Promise.resolve(),
@@ -102,15 +111,38 @@ Deno.test("markAudio: our AI tag replaces ElevenLabs' own one", () => {
 
 // Start ------------------------------------------------------------------------------------------
 
-Deno.test("start: a new job answers at once with the number of parts; the parts are made in the background", async () => {
+Deno.test("start: a new job answers once part 0 is saved, with its link; the rest is made after", async () => {
   const f = fake();
-  const res = await handleStart(f.deps, U, M);
-  eq(res, { status: 200, body: { job: J, parts: 2 } });
+  const res = noTiming(await handleStart(f.deps, U, M));
+  eq(res, { status: 200, body: {
+    job: J, parts: 2, status: "generating", partsReady: 1, partsTotal: 2, urls: [`https://signed/${partPath(U, J, 0)}`],
+  } });
   strictEqual(f.setParts(), 2);
-  strictEqual(f.done.length, 0, "the answer does not wait for any part");
+  eq(f.done, [0], "the answer waited for part 0 only");
   await f.settle();
   strictEqual(f.spoken.length, 2);
   eq(f.done, [0, 1]);
+});
+
+Deno.test("start: part 0 failing → the answer is the error, not a job", async () => {
+  const f = fake({ state: () => Promise.resolve({ status: "failed", partsReady: 0, partsTotal: 2 }) }, () => ({ ok: false, status: 401, providerCode: "unauthorized" }));
+  const res = await handleStart(f.deps, U, M);
+  eq(res.body.code, "TTS_FAILED");
+  await f.settle();
+});
+
+Deno.test("start: part 0 slow → answers without it after the wait, the phone asks", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const f = fake({
+    firstPartWaitMs: 5,
+    state: () => Promise.resolve({ status: "generating", partsReady: 0, partsTotal: 2 }),
+    speak: async () => (await gate, { ok: true, status: 200, audio: elMp3(), historyItemId: "h" }),
+  });
+  const res = noTiming(await handleStart(f.deps, U, M));
+  eq(res.body, { job: J, parts: 2, partsReady: 0, partsTotal: 2, urls: [] });
+  release();
+  await f.settle();
 });
 
 Deno.test("start: every gate code maps to its HTTP status", async () => {
@@ -139,14 +171,20 @@ Deno.test("start: bad id, database error", async () => {
 
 Deno.test("start: a saved file comes back as a signed link, nothing is spoken", async () => {
   const f = fake({ begin: () => Promise.resolve({ ok: true, saved: `${U}/x.mp3` }) });
-  eq(await handleStart(f.deps, U, M), { status: 200, body: { saved: `https://signed/${U}/x.mp3` } });
+  eq(noTiming(await handleStart(f.deps, U, M)), { status: 200, body: { saved: `https://signed/${U}/x.mp3` } });
   await f.settle();
   strictEqual(f.spoken.length, 0);
 });
 
-Deno.test("start: a running job is joined, not started again", async () => {
-  const f = fake({ begin: () => Promise.resolve({ ok: true, job: J, isNew: false, parts: 3 }) });
-  eq(await handleStart(f.deps, U, M), { status: 200, body: { job: J, parts: 3 } });
+Deno.test("start: a running job is joined, not started again, with the parts ready so far", async () => {
+  const f = fake({
+    begin: () => Promise.resolve({ ok: true, job: J, isNew: false, parts: 3 }),
+    state: () => Promise.resolve({ status: "generating", partsReady: 1, partsTotal: 3 }),
+  });
+  f.uploads.set(partPath(U, J, 0), new Uint8Array([1]));
+  eq(await handleStart(f.deps, U, M), { status: 200, body: {
+    job: J, parts: 3, status: "generating", partsReady: 1, partsTotal: 3, urls: [`https://signed/${partPath(U, J, 0)}`],
+  } });
   await f.settle();
   strictEqual(f.spoken.length, 0);
 });
@@ -242,8 +280,12 @@ Deno.test("parts: an upload error fails the job", async () => {
 
 const state = (s: Partial<JobState>) => () => Promise.resolve({ status: "generating", partsReady: 1, partsTotal: 2, ...s } as JobState);
 
-Deno.test("status: progress, failure, not theirs", async () => {
-  eq(await handleStatus(fake({ state: state({}) }).deps, U, J), { status: 200, body: { status: "generating", partsReady: 1, partsTotal: 2 } });
+Deno.test("status: progress with links to the ready parts (old fields kept), failure, not theirs", async () => {
+  const f = fake({ state: state({}) });
+  f.uploads.set(partPath(U, J, 0), new Uint8Array([1]));
+  eq(await handleStatus(f.deps, U, J), { status: 200, body: {
+    status: "generating", partsReady: 1, partsTotal: 2, urls: [`https://signed/${partPath(U, J, 0)}`],
+  } });
   eq((await handleStatus(fake({ state: state({ status: "failed" }) }).deps, U, J)).body.code, "TTS_FAILED");
   eq((await handleStatus(fake().deps, U, J)).status, 404);
   eq((await handleStatus(fake().deps, U, "x")).status, 400);

@@ -27,7 +27,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json(405, { code: "INVALID_INPUT", retryable: false });
 
+  const t0 = Date.now();
   const userId = await userIdFrom(req, auth);
+  const authMs = Date.now() - t0;
   if (!userId) return json(401, { code: "UNAUTHENTICATED", retryable: false });
   if (!elevenKey()) return json(403, { code: "NOT_AVAILABLE", retryable: false });
 
@@ -38,13 +40,13 @@ Deno.serve(async (req) => {
     return json(400, { code: "INVALID_INPUT", retryable: false });
   }
 
-  const t0 = Date.now();
   if ("job" in body) {
     const res = await handleStatus(deps, userId, body.job);
     return json(res.status, res.body);
   }
   const res = await handleStart(deps, userId, body.messageId);
+  if (res.body.timing && typeof res.body.timing === "object") (res.body.timing as Record<string, number>).auth = authMs;
   // Ids, codes and counts only (log.ts redacts anything else).
-  log("tts.start", { status: res.status, code: (res.body.code as string) ?? null, parts: (res.body.parts as number) ?? null, saved: "saved" in res.body, ms: Date.now() - t0 });
+  log("tts.start", { status: res.status, code: (res.body.code as string) ?? null, parts: (res.body.parts as number) ?? null, saved: "saved" in res.body, ms: Date.now() - t0, auth_ms: authMs });
   return json(res.status, res.body);
 });
