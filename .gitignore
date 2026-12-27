@@ -41,3 +41,6 @@ yarn-error.*
 /android
 .venv-seed/
 supabase/tests/export/out/
+
+# store artwork (generated)
+store-screenshots/
