@@ -3,6 +3,7 @@
 //   deno test -A --config supabase/functions/deno.json supabase/functions/_shared/stt/
 import { deepStrictEqual, ok } from "node:assert";
 import { buildForm, cleanKeywords, handleStt, LEFTOVER_MS, parseSttRequest, type SttDeps, type SttSettings } from "./stt.ts";
+import { measuredSeconds, mp4Seconds, recordingKey } from "./duration.ts";
 
 const eq = (a: unknown, b: unknown, m?: string) => deepStrictEqual(a, b, m);
 const U = "11111111-1111-4111-8111-111111111111";
@@ -15,18 +16,20 @@ function fake(over: Partial<SttDeps> = {}) {
   const removed: string[][] = [];
   const forms: FormData[] = [];
   const usage: number[] = [];
+  const log: { charged: (string | null)[]; released: string[]; begun: [number, string][] } = { charged: [], released: [], begun: [] };
   const calls: { ok: boolean; errorCode?: string; costEur: number }[] = [];
   const deps: SttDeps = {
-    begin: () => Promise.resolve({ ok: true, ...settings }),
+    begin: (_u, s, k) => (log.begun.push([s, k]), Promise.resolve({ ok: true, ...settings })),
     download: () => Promise.resolve(new Blob([new Uint8Array(2000)], { type: "audio/m4a" })),
     remove: (p) => (removed.push(p), Promise.resolve()),
     listOld: () => Promise.resolve([]),
     transcribe: (f) => (forms.push(f), Promise.resolve({ ok: true, status: 200, text: "  Ahoj, dnes jsem si vytáhla kartu Důvěra.  " })),
-    logUsage: (_u, s) => (usage.push(s), Promise.resolve()),
+    logUsage: (_u, s, k) => (usage.push(s), log.charged.push(k), Promise.resolve()),
+    release: (_u, k) => (log.released.push(k), Promise.resolve()),
     logCall: (_u, c) => (calls.push(c), Promise.resolve()),
     ...over,
   };
-  return { deps, removed, forms, usage, calls };
+  return { deps, removed, forms, usage, calls, ...log };
 }
 
 Deno.test("request: only a recording in the caller's own folder, with non-negative seconds", () => {
@@ -125,4 +128,82 @@ Deno.test("form: gpt-transcribe gets languages[] and keywords[]; older models on
   eq(b.getAll("keywords[]"), []);
   ok(String(b.get("prompt")).includes("Důvěra"));
   eq(cleanKeywords(["Modrý <anděl>", "a\nb", "Lev", "Lev", " "]), ["Modrý anděl", "a b", "Lev"]);
+});
+
+// Credits ------------------------------------------------------------------------------------
+
+/** A minimal .m4a: ftyp, `padding` bytes of audio, then moov with mvhd (and one track). */
+function m4a(seconds: number, padding = 0, opts: { trackSeconds?: number; long?: boolean } = {}): Uint8Array<ArrayBuffer> {
+  const box = (type: string, ...body: Uint8Array[]) => {
+    const n = body.reduce((a, b) => a + b.length, 8);
+    const out = new Uint8Array(n);
+    new DataView(out.buffer).setUint32(0, n);
+    out.set(new TextEncoder().encode(type), 4);
+    let at = 8;
+    for (const b of body) (out.set(b, at), at += b.length);
+    return out;
+  };
+  const header = (s: number) => {
+    const b = new Uint8Array(opts.long ? 36 : 24), v = new DataView(b.buffer);
+    if (opts.long) (b[0] = 1, v.setUint32(20, 1000), v.setBigUint64(24, BigInt(Math.round(s * 1000))));
+    else (v.setUint32(12, 1000), v.setUint32(16, Math.round(s * 1000)));
+    return b;
+  };
+  const parts = [box("ftyp", new Uint8Array(8)), box("mdat", new Uint8Array(padding)),
+    box("moov", box("mvhd", header(seconds)), box("trak", box("mdia", box("mdhd", header(opts.trackSeconds ?? seconds)))))];
+  const out = new Uint8Array(parts.reduce((a, b) => a + b.length, 0));
+  let at = 0;
+  for (const p of parts) (out.set(p, at), at += p.length);
+  return out;
+}
+const file = (b: Uint8Array<ArrayBuffer>) => () => Promise.resolve(new Blob([b], { type: "audio/m4a" }));
+
+Deno.test("length: read from the file, rounded down, in both header versions", () => {
+  eq(mp4Seconds(m4a(90.5)), 90.5);
+  eq(mp4Seconds(m4a(421.25, 0, { long: true })), 421.25);
+  eq(measuredSeconds(m4a(120.9), 500), 120, "2:00.9 is still 2:00");
+  eq(measuredSeconds(m4a(121), 5), 121);
+  eq(measuredSeconds(m4a(0.4), 0), 1);
+});
+
+Deno.test("length: a file that cannot be read or cannot be true falls back to the longer estimate", () => {
+  eq(mp4Seconds(new Uint8Array(2000)), null);
+  eq(mp4Seconds(new Uint8Array(3)), null);
+  eq(measuredSeconds(new Uint8Array(2000), 30), 30, "unreadable: what the phone says");
+  eq(measuredSeconds(new Uint8Array(1_800_000), 5), 300, "unless the size says more: 1.8 MB at 48 kbit/s is 5 minutes");
+  eq(measuredSeconds(m4a(10, 1_800_000), 10), 300, "a header that claims 10 s for 5 minutes of audio is not believed");
+  eq(measuredSeconds(m4a(10, 0, { trackSeconds: 300 }), 10), 300, "the longest header counts");
+  const cut = m4a(90).slice(0, 60);
+  eq(measuredSeconds(cut, 12), 12, "a broken file does not throw");
+});
+
+Deno.test("credits: the measured length and the fingerprint are what counts, not the phone's number", async () => {
+  const f = fake({ download: file(m4a(300)) });
+  eq((await handleStt(f.deps, U, { path, seconds: 5 })).status, 200);
+  const key = await recordingKey(m4a(300));
+  eq(f.begun, [[300, key]]);
+  eq([f.usage, f.charged, f.released], [[300], [key], []]);
+  const again = fake({ download: file(m4a(300)) });
+  await handleStt(again.deps, U, { path: `${U}/${OTHER}.m4a`, seconds: 5 });
+  eq(again.begun[0][1], key, "uploaded again under another name: the same recording");
+  ok(await recordingKey(m4a(301)) !== key);
+});
+
+Deno.test("credits: given back on a failure and on silence", async () => {
+  const a = fake({ transcribe: () => Promise.resolve({ ok: false, status: 500 }) });
+  await handleStt(a.deps, U, { path, seconds: 300 });
+  eq([a.released.length, a.charged], [1, []]);
+  const b = fake({ transcribe: () => Promise.resolve({ ok: true, status: 200, text: " " }) });
+  await handleStt(b.deps, U, { path, seconds: 300 });
+  eq([b.released.length, b.charged], [1, [null]], "silence is counted, not charged");
+  const c = fake({ transcribe: () => Promise.reject(new Error("boom")) });
+  await handleStt(c.deps, U, { path, seconds: 300 });
+  eq([c.released.length, c.charged], [1, []]);
+});
+
+Deno.test("credits: not enough is a 402 with the numbers, and the phone keeps the recording", async () => {
+  const f = fake({ begin: () => Promise.resolve({ ok: false, code: "NO_CREDITS", available: 0, needed: 20 }) });
+  const res = await handleStt(f.deps, U, { path, seconds: 500 });
+  eq(res, { status: 402, body: { code: "NO_CREDITS", retryable: true, available: 0, needed: 20 } });
+  eq([f.forms.length, f.released, f.removed], [0, [], [[path]]]);
 });

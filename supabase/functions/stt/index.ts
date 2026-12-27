@@ -42,8 +42,8 @@ async function userIdFrom(req: Request): Promise<string | null> {
 }
 
 const deps: SttDeps = {
-  async begin(userId, seconds) {
-    const { data, error } = await service.rpc("stt_begin", { p_user: userId, p_seconds: seconds });
+  async begin(userId, seconds, key) {
+    const { data, error } = await service.rpc("stt_begin", { p_user: userId, p_seconds: seconds, p_key: key });
     if (error) throw new Error(error.code ?? "stt_begin");
     const d = data as Record<string, unknown>;
     if (d.ok !== true) return d as unknown as BeginResult;
@@ -92,8 +92,13 @@ const deps: SttDeps = {
       clearTimeout(timer);
     }
   },
-  async logUsage(userId, seconds) {
-    await service.rpc("stt_log", { p_user: userId, p_seconds: seconds });
+  async logUsage(userId, seconds, key) {
+    const { error } = await service.rpc("stt_log", { p_user: userId, p_seconds: seconds, p_key: key });
+    if (error) log("stt.log_failed", { db: error.code ?? "unknown" });
+  },
+  async release(userId, key) {
+    const { error } = await service.rpc("stt_release", { p_user: userId, p_key: key });
+    if (error) log("stt.release_failed", { db: error.code ?? "unknown" });
   },
   async logCall(userId, c) {
     await service.rpc("log_ai_calls", {

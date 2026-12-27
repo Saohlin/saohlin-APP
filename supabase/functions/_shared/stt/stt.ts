@@ -5,17 +5,19 @@
 // 200:  { "text": "…" }    otherwise: { "code": SttCode, "retryable": boolean }
 //
 // The app has already uploaded the recording to the private bucket stt-temp,
-// into the caller's own folder. Here: check the path and the limits
-// (public.stt_begin), transcribe, and ALWAYS delete the recording, whatever
+// into the caller's own folder. Here: check the path, measure the recording, check the
+// limits and hold the credits (public.stt_begin), transcribe, and ALWAYS delete the recording, whatever
 // happens. The audio and the text are never stored or logged; only the
 // seconds (usage_ledger) and a content-free call row (ops.ai_calls).
 //
 // Everything that talks to the outside is in SttDeps, so the logic is tested
 // with fakes (stt_test.ts).
 
+import { measuredSeconds, recordingKey } from "./duration.ts";
+
 export type SttCode =
   | "UNAUTHENTICATED" | "INVALID_INPUT" | "NOT_AVAILABLE" | "AI_PAUSED" | "TOO_LONG"
-  | "RATE_LIMITED" | "DAILY_LIMIT" | "NO_SPEECH" | "STT_FAILED";
+  | "RATE_LIMITED" | "DAILY_LIMIT" | "NO_CREDITS" | "NO_SPEECH" | "STT_FAILED";
 
 export interface SttRequest { path: string; seconds: number }
 
@@ -26,23 +28,27 @@ export interface SttSettings {
   perMinuteEur?: number | null;
 }
 
-export type BeginResult = ({ ok: true } & SttSettings) | { ok: false; code: SttCode; retryAfterSeconds?: number; maxSeconds?: number };
+export type BeginResult = ({ ok: true } & SttSettings) | { ok: false; code: SttCode; retryAfterSeconds?: number; maxSeconds?: number; available?: number; needed?: number };
 
 export interface TranscribeResult { ok: boolean; status: number; text?: string }
 
 export interface SttDeps {
-  begin(userId: string, seconds: number): Promise<BeginResult>;
+  /** `key` names the recording by its content, so the same one is never charged twice. */
+  begin(userId: string, seconds: number, key: string): Promise<BeginResult>;
   download(path: string): Promise<Blob | null>;
   remove(paths: string[]): Promise<void>;
   /** The caller's own leftover recordings (an upload whose transcription never ran). */
   listOld(userId: string, olderThanMs: number): Promise<string[]>;
   transcribe(form: FormData): Promise<TranscribeResult>;
-  logUsage(userId: string, seconds: number): Promise<void>;
+  /** Counts the seconds and, with a key, charges the credits held for that recording. */
+  logUsage(userId: string, seconds: number, key: string | null): Promise<void>;
+  /** Gives the held credits back: it failed, or there was nothing to hear. */
+  release(userId: string, key: string): Promise<void>;
   logCall(userId: string, call: { model: string; ok: boolean; errorCode?: string; durationMs: number; costEur: number }): Promise<void>;
   now?(): number;
 }
 
-export interface SttResponse { status: number; body: { text: string } | { code: SttCode; retryable: boolean; retryAfterSeconds?: number; maxSeconds?: number } }
+export interface SttResponse { status: number; body: { text: string } | { code: SttCode; retryable: boolean; retryAfterSeconds?: number; maxSeconds?: number; available?: number; needed?: number } }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const PATH = new RegExp(`^(${UUID})/(${UUID})\\.(m4a|mp4|aac|wav|mp3)$`, "i");
@@ -121,20 +127,35 @@ export async function handleStt(deps: SttDeps, userId: string, body: unknown): P
     if (old.length) await deps.remove(old);
   } catch { /* the next dictation tries again */ }
 
-  try {
-    const gate = await deps.begin(userId, req.seconds);
-    if (!gate.ok) {
-      const status = gate.code === "TOO_LONG" ? 413 : gate.code === "RATE_LIMITED" || gate.code === "DAILY_LIMIT" ? 429 : 403;
-      const extra: Record<string, number> = {};
-      if (gate.retryAfterSeconds) extra.retryAfterSeconds = gate.retryAfterSeconds;
-      if (gate.maxSeconds) extra.maxSeconds = gate.maxSeconds;
-      return fail(status, gate.code, gate.code === "RATE_LIMITED", extra);
-    }
+  let held: string | null = null;
+  const giveBack = async () => {
+    if (held) await deps.release(userId, held).catch(() => {}); // else the sweep does it
+    held = null;
+  };
 
+  try {
     const file = await deps.download(req.path);
     if (!file) return fail(400, "INVALID_INPUT", false);
     if (file.size === 0) return fail(422, "NO_SPEECH", false);
     if (file.size > MAX_BYTES) return fail(413, "TOO_LONG", false);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const seconds = measuredSeconds(bytes, req.seconds);
+    const key = await recordingKey(bytes);
+
+    const gate = await deps.begin(userId, seconds, key);
+    if (!gate.ok) {
+      const status = gate.code === "TOO_LONG" ? 413 : gate.code === "NO_CREDITS" ? 402 : gate.code === "RATE_LIMITED" || gate.code === "DAILY_LIMIT" ? 429 : 403;
+      const extra: Record<string, number> = {};
+      if (gate.retryAfterSeconds) extra.retryAfterSeconds = gate.retryAfterSeconds;
+      if (gate.maxSeconds) extra.maxSeconds = gate.maxSeconds;
+      if (gate.code === "NO_CREDITS") {
+        extra.available = gate.available ?? 0;
+        extra.needed = gate.needed ?? 0;
+      }
+      // Retryable: the phone keeps the recording, so it is not lost while credits are bought.
+      return fail(status, gate.code, gate.code === "RATE_LIMITED" || gate.code === "NO_CREDITS", extra);
+    }
+    held = key;
 
     const t0 = now();
     let res = await deps.transcribe(buildForm(file, gate));
@@ -142,18 +163,25 @@ export async function handleStt(deps: SttDeps, userId: string, body: unknown): P
     // recording: try once more with the model and languages only.
     if (!res.ok && res.status === 400) res = await deps.transcribe(buildForm(file, gate, false));
     const durationMs = now() - t0;
-    const costEur = gate.perMinuteEur ? (req.seconds / 60) * gate.perMinuteEur : 0;
+    const costEur = gate.perMinuteEur ? (seconds / 60) * gate.perMinuteEur : 0;
 
     if (!res.ok) {
+      await giveBack();
       await deps.logCall(userId, { model: gate.model, ok: false, errorCode: `http_${res.status}`, durationMs, costEur: 0 }).catch(() => {});
       return fail(502, "STT_FAILED", true);
     }
     await deps.logCall(userId, { model: gate.model, ok: true, durationMs, costEur }).catch(() => {});
-    await deps.logUsage(userId, req.seconds).catch(() => {});
     const text = (res.text ?? "").trim();
-    if (!text) return fail(422, "NO_SPEECH", false);
+    if (!text) {
+      await giveBack();
+      await deps.logUsage(userId, seconds, null).catch(() => {});
+      return fail(422, "NO_SPEECH", false);
+    }
+    await deps.logUsage(userId, seconds, key).catch(() => {});
+    held = null;
     return { status: 200, body: { text } };
   } catch {
+    await giveBack();
     return fail(502, "STT_FAILED", true);
   } finally {
     // The recording is never kept: success, refusal or failure.
