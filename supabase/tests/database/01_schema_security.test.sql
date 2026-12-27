@@ -61,7 +61,7 @@ select is(
         'journal_save', 'journal_save_message', 'journal_search', 'journal_share', 'journal_unshare',
         'list_conversations', 'my_credit_history', 'my_credits',
         'rename_conversation', 'restore_conversation', 'save_context', 'send_feedback', 'stt_available', 'tts_available', 'update_profile',
-        'withdraw_consent'],
+        'voice_prices', 'withdraw_consent'],
   'only allow-listed functions are executable by authenticated'
 );
 

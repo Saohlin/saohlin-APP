@@ -161,6 +161,9 @@ Deno.test("start: every gate code maps to its HTTP status", async () => {
   }
   const limited = await handleStart(fake({ begin: () => Promise.resolve({ ok: false, code: "RATE_LIMITED", retryAfterSeconds: 60 }) }).deps, U, M);
   eq(limited.body, { code: "RATE_LIMITED", retryable: true, retryAfterSeconds: 60 });
+  // With credits: not enough left, with the numbers for the app (0 is a number too).
+  const broke = await handleStart(fake({ begin: () => Promise.resolve({ ok: false, code: "NO_CREDITS", available: 0, needed: 40 }) }).deps, U, M);
+  eq([broke.status, broke.body], [402, { code: "NO_CREDITS", retryable: false, available: 0, needed: 40 }]);
 });
 
 Deno.test("start: bad id, database error", async () => {

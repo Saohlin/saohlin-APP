@@ -24,7 +24,7 @@ import { audioFrames, joinMp3, nextText, previousText, splitParts, withoutId3 } 
 
 export type TtsCode =
   | "UNAUTHENTICATED" | "INVALID_INPUT" | "NOT_AVAILABLE" | "AI_PAUSED" | "NOT_FOUND"
-  | "TOO_LONG" | "RATE_LIMITED" | "DAILY_LIMIT" | "TTS_BUSY" | "TTS_QUOTA" | "TTS_FAILED" | "PART_NOT_READY";
+  | "TOO_LONG" | "RATE_LIMITED" | "DAILY_LIMIT" | "NO_CREDITS" | "TTS_BUSY" | "TTS_QUOTA" | "TTS_FAILED" | "PART_NOT_READY";
 
 export interface JobSettings {
   text: string;
@@ -40,7 +40,7 @@ export type BeginResult =
   | { ok: true; saved: string }
   | { ok: true; job: string; isNew: false; parts: number | null }
   | ({ ok: true; job: string; isNew: true } & JobSettings)
-  | { ok: false; code: TtsCode; retryAfterSeconds?: number; maxChars?: number };
+  | { ok: false; code: TtsCode; retryAfterSeconds?: number; maxChars?: number; available?: number; needed?: number };
 
 export interface JobState {
   status: "generating" | "ready" | "failed";
@@ -197,12 +197,16 @@ export function markAudio(audio: Uint8Array, model: string): Uint8Array {
 
 // POST /tts {messageId} -----------------------------------------------------------------------
 
-function gateFailure(code: TtsCode, extra: { retryAfterSeconds?: number; maxChars?: number }): JsonResponse {
-  const status = code === "NOT_FOUND" ? 404 : code === "TOO_LONG" ? 413
+function gateFailure(code: TtsCode, extra: { retryAfterSeconds?: number; maxChars?: number; available?: number; needed?: number }): JsonResponse {
+  const status = code === "NOT_FOUND" ? 404 : code === "NO_CREDITS" ? 402 : code === "TOO_LONG" ? 413
     : code === "RATE_LIMITED" || code === "DAILY_LIMIT" ? 429 : 403;
   const more: Record<string, number> = {};
   if (extra.retryAfterSeconds) more.retryAfterSeconds = extra.retryAfterSeconds;
   if (extra.maxChars) more.maxChars = extra.maxChars;
+  if (code === "NO_CREDITS") {
+    more.available = extra.available ?? 0;
+    more.needed = extra.needed ?? 0;
+  }
   return fail(status, code, code === "RATE_LIMITED", more);
 }
 
