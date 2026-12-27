@@ -59,7 +59,7 @@ select is(
         'forget_note', 'get_conversation', 'get_me', 'get_memory', 'grant_consent',
         'journal_days', 'journal_delete', 'journal_get', 'journal_home', 'journal_list', 'journal_list_oldest', 'journal_restore',
         'journal_save', 'journal_save_message', 'journal_search', 'journal_share', 'journal_unshare',
-        'list_conversations',
+        'list_conversations', 'my_credit_history', 'my_credits',
         'rename_conversation', 'restore_conversation', 'save_context', 'send_feedback', 'stt_available', 'tts_available', 'update_profile',
         'withdraw_consent'],
   'only allow-listed functions are executable by authenticated'
