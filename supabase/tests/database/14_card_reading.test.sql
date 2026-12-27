@@ -1,4 +1,6 @@
 begin;
+-- The trial counter is off at launch (20261129100000_subscriptions) but kept; r2 uses it here.
+update public.app_config set value = '5' where key = 'trial.total_replies';
 select plan(22);
 
 -- r1 is a member and draws; r2 is on the trial; the admin publishes one card.

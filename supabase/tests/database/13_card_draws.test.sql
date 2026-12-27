@@ -6,6 +6,10 @@ insert into auth.users (id, email, raw_app_meta_data) values
   ('00000000-0000-0000-0000-0000000000ad', 'admin@test.local', '{"saohlin_admin": true}'),
   ('00000000-0000-0000-0000-0000000000d1', 'd1@test.local', '{}'),
   ('00000000-0000-0000-0000-0000000000d2', 'd2@test.local', '{}');
+-- Members: new entries and draws need the membership (20261228100000_credits_app).
+insert into public.entitlements (user_id, active, plan) values
+  ('00000000-0000-0000-0000-0000000000d1', true, 'founding'),
+  ('00000000-0000-0000-0000-0000000000d2', true, 'founding');
 
 create temp table t (k text primary key, v jsonb) on commit drop;
 grant all on t to authenticated, service_role;

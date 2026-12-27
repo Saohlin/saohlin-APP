@@ -7,6 +7,10 @@ insert into auth.users (id, email, raw_user_meta_data) values
    '{"profile":{"displayName":"Eva","vocative":"Evo","dateOfBirth":"1992-03-03","gender":"female"},"consent":{"accepted":true}}'),
   ('00000000-0000-0000-0000-0000000000e2', 'e2@test.local',
    '{"profile":{"displayName":"Jana","vocative":"Jano","dateOfBirth":"1985-01-01"},"consent":{"accepted":true}}');
+-- Members: new entries and draws need the membership (20261228100000_credits_app).
+insert into public.entitlements (user_id, active, plan) values
+  ('00000000-0000-0000-0000-0000000000e1', true, 'founding'),
+  ('00000000-0000-0000-0000-0000000000e2', true, 'founding');
 
 -- Keep the limits out of the way except where they are tested.
 update public.app_config set value = '100000' where key in

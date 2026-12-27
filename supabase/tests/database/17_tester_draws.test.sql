@@ -9,6 +9,9 @@ insert into auth.users (id, email, raw_user_meta_data, raw_app_meta_data) values
   ('00000000-0000-0000-0000-0000000000e2', 'user@test.local', '{}', '{}');
 select ops.set_tester('tester@test.local', true);
 select ops.grant_test_access('tester@test.local');
+-- Members: new entries and draws need the membership (20261228100000_credits_app).
+insert into public.entitlements (user_id, active, plan) values
+  ('00000000-0000-0000-0000-0000000000e2', true, 'founding');
 
 create temp table t (k text primary key, v jsonb) on commit drop;
 grant all on t to authenticated, service_role;

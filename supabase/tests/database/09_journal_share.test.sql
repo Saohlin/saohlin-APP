@@ -186,11 +186,15 @@ select ok(pg_temp.v('g2') ->> 'kind' = 'limit' and pg_temp.v('g2') ->> 'code' = 
   'past the free replies and without a membership, sharing is behind the paywall');
 select is((public.journal_get((pg_temp.v('g1') -> 'entry' ->> 'id')::uuid) ->> 'sharedWithAi')::boolean, false,
   'and the refused share changed nothing');
-select is(public.journal_save(gen_random_uuid(), 'Psát můžu dál.') ->> 'kind', 'ok', 'the paywall does not stop writing');
+select is(public.journal_save(gen_random_uuid(), 'Psát už nejde.') ->> 'code', 'PAYWALL', 'nor can a new entry be written: the journal belongs to the membership');
 
 select public.withdraw_consent(array['ai_processing']::public.consent_kind[]);
 insert into t values ('g3', public.journal_share((pg_temp.v('g1') -> 'entry' ->> 'id')::uuid));
 select is(pg_temp.v('g3') ->> 'code', 'AI_PAUSED', 'without AI consent sharing is paused (checked before the paywall)');
+reset role;
+insert into public.entitlements (user_id, active, plan) values ('00000000-0000-0000-0000-0000000000f2', true, 'founding');
+set local role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000f2');
 select is(public.journal_save(gen_random_uuid(), 'Bez AI souhlasu se píše dál.') ->> 'kind', 'ok',
   'withdrawing AI consent does not stop writing');
 reset role;
