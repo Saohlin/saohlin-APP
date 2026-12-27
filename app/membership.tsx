@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
 
 import { useSession } from '../auth';
-import { HOME_FOR } from '../auth/guards';
+import { HOME_FOR, mayEnter } from '../auth/guards';
 import { MembershipOffer } from '../components/membership/MembershipOffer';
 import { LoadingState } from '../components/ui';
 
@@ -12,12 +12,12 @@ import { LoadingState } from '../components/ui';
  * Guards navigate only; the server refuses every AI call to a non-member anyway.
  */
 export default function MembershipGate() {
-  const { status, entitlement } = useSession();
+  const { status, entitlement, credits } = useSession();
   if (status === 'restoring') return <LoadingState />;
   if (status !== 'ready') {
     const home = HOME_FOR[status];
     return home ? <Redirect href={home} /> : <LoadingState />;
   }
-  if (entitlement.active || entitlement.trialRemaining > 0) return <Redirect href="/chat" />;
+  if (mayEnter(entitlement, credits)) return <Redirect href="/chat" />;
   return <MembershipOffer gate />;
 }

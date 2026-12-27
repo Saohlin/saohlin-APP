@@ -19,7 +19,7 @@ import { IconButton } from './Button';
 import { Text } from './Text';
 import { cx } from './cx';
 import { GLASS_EDGE, SHEEN, SHEEN_STOPS } from './glass';
-import { useT } from '../../i18n';
+import { useI18n, useT } from '../../i18n';
 
 const SEND_SIZE = 38;
 /** How long the copy glyph stays a double tick after copying. */
@@ -79,6 +79,7 @@ export function ChatBubble({
   label,
   onListen,
   listen = 'idle',
+  listenPrice = 0,
   onCopy,
   onLongPress,
   showActions,
@@ -92,6 +93,8 @@ export function ChatBubble({
   onListen?: () => void;
   /** Voice reply state of this answer (docs/voice/VOICE_REPLIES.md 5.3). */
   listen?: 'idle' | 'loading' | 'playing' | 'paused';
+  /** Credits the first listen costs; 0 = free or already paid. Shown before the tap. */
+  listenPrice?: number;
   onCopy?: () => void;
   /** Long press on the bubble opens the message's own menu (copy, save to the journal). */
   onLongPress?: () => void;
@@ -100,7 +103,7 @@ export function ChatBubble({
   footer?: ReactNode;
   className?: string;
 }) {
-  const t = useT();
+  const { t, tp } = useI18n();
   const { colors, gradients, shadow } = useTheme();
   const mine = sender === 'user';
 
@@ -182,7 +185,15 @@ export function ChatBubble({
                     iconSize={17}
                     iconColor={listen === 'idle' ? colors.textSecondary : colors.accent}
                     name={listen === 'playing' ? 'pause' : 'speaker'}
-                    label={t(listen === 'playing' ? 'chat.listenPause' : listen === 'paused' ? 'chat.listenResume' : 'chat.listen')}
+                    label={
+                      listen === 'playing'
+                        ? t('chat.listenPause')
+                        : listen === 'paused'
+                          ? t('chat.listenResume')
+                          : listenPrice > 0
+                            ? tp('chat.listenPrice', listenPrice)
+                            : t('chat.listen')
+                    }
                     onPress={() => {
                       if (listen !== 'idle') haptic.tap();
                       onListen?.();
@@ -205,6 +216,10 @@ export function ChatBubble({
           {!mine && listen !== 'idle' ? (
             <Text variant="caption" className="-mt-xs px-md pb-sm">
               {t('chat.aiVoiceLabel')}
+            </Text>
+          ) : !mine && showActions && listenPrice > 0 ? (
+            <Text variant="micro" tone="tertiary" className="-mt-xs px-md pb-sm">
+              {tp('chat.listenPrice', listenPrice)}
             </Text>
           ) : null}
         </Pressable>
@@ -458,9 +473,12 @@ export function VoiceRecorder({
   warnBeforeSeconds,
   onDone,
   onCancel,
+  note,
   className,
 }: {
   phase: 'recording' | 'transcribing';
+  /** Replaces the hint under the waveform: what this recording costs so far. */
+  note?: string;
   seconds: number;
   /** 0..1, newest last. */
   levels: number[];
@@ -557,7 +575,7 @@ export function VoiceRecorder({
           disabled={!recording}
         />
         <Text variant="micro" tone="tertiary" className="flex-1 px-xs text-center">
-          {recording ? t('chat.voiceReviewHint') : ' '}
+          {recording ? (note ?? t('chat.voiceReviewHint')) : ' '}
         </Text>
         <IconButton
           variant="accent"

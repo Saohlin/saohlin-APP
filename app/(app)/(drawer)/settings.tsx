@@ -103,10 +103,10 @@ function ToggleRow({
 }
 
 export default function Settings() {
-  const { t, canSwitchLanguage } = useI18n();
+  const { t, tp, canSwitchLanguage } = useI18n();
   const router = useRouter();
   const { locked } = useTheme();
-  const { session, settings, entitlement, updateSettings, signOut, deleteAccount } = useSession();
+  const { session, settings, entitlement, credits, updateSettings, signOut, deleteAccount } = useSession();
   const [confirm, setConfirm] = useState<'signOut' | 'delete' | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportNote, setExportNote] = useState<'exportRateLimited' | 'exportFailed' | null>(null);
@@ -258,9 +258,18 @@ export default function Settings() {
         message={
           // Deleting the account does not stop the store from charging: Apple and Google
           // keep the subscription until it is cancelled there (App Store Review 5.1.1(v)).
-          entitlement.active && entitlement.willRenew && entitlement.store !== 'promotional'
-            ? `${t('legal.deleteAccountMessage')}\n\n${t('legal.deleteAccountSubscription')}`
-            : t('legal.deleteAccountMessage')
+          [
+            t('legal.deleteAccountMessage'),
+            // Bought credits go with the account (they are kept by it, not by the store).
+            credits.available > 0
+              ? t('legal.deleteAccountCredits', { credits: tp('credits.count', credits.available) })
+              : null,
+            entitlement.active && entitlement.willRenew && entitlement.store !== 'promotional'
+              ? t('legal.deleteAccountSubscription')
+              : null,
+          ]
+            .filter(Boolean)
+            .join('\n\n')
         }
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}

@@ -11,6 +11,10 @@
  * it, or without an API key, `paymentsReady` is false and the paywall says the
  * purchase is not available yet.
  *
+ * Credit packs are one-time purchases in their own offering, `credits`. What a pack
+ * is worth comes from the server (credit_products), and the server adds the credits
+ * when RevenueCat reports the purchase; this module only waits for the new balance.
+ *
  * Keys: EXPO_PUBLIC_REVENUECAT_IOS_KEY (appl_...) and
  * EXPO_PUBLIC_REVENUECAT_ANDROID_KEY (goog_...): RevenueCat public SDK keys,
  * safe to ship in the app. The secret key lives only in the Edge Function.
@@ -18,6 +22,7 @@
 import type * as RC from 'react-native-purchases';
 import { Linking, Platform } from 'react-native';
 
+import { getCreditProducts, getCredits } from './api/credits';
 import { supabase } from './supabase';
 
 type PurchasesModule = typeof RC.default;
@@ -193,6 +198,93 @@ export async function purchase(offer: Offer): Promise<PurchaseOutcome> {
   }
   if (at !== identity) return 'cancelled';
   return (await syncAfterStore()) ? 'active' : 'failed';
+}
+
+/** RevenueCat's offering with the credit packs. */
+const CREDITS_OFFERING = 'credits';
+/** Pack names, the same in every language. */
+const PACK_NAMES: Record<string, string> = {
+  saohlin_credits_400: 'Mini',
+  saohlin_credits_850: 'Light',
+  saohlin_credits_2200: 'Deep',
+  saohlin_credits_4000: 'Premium',
+};
+
+export type Pack = {
+  productId: string;
+  name: string;
+  credits: number;
+  /** Store-formatted price, e.g. "5,00 €". */
+  price: string;
+  pkg: Package;
+};
+
+/** The packs both the store and the server know, or null when the store cannot be asked. */
+export async function loadPacks(): Promise<Pack[] | null> {
+  if (!rc || !configured) return null;
+  try {
+    const [offerings, products] = await Promise.all([rc.Purchases.getOfferings(), getCreditProducts()]);
+    // Google can add ":<purchase option>" to a product id.
+    const inStore = new Map(
+      (offerings.all[CREDITS_OFFERING]?.availablePackages ?? []).map((p) => [p.product.identifier.split(':')[0], p] as const),
+    );
+    return products.flatMap(({ productId, credits }) => {
+      const pkg = inStore.get(productId);
+      return pkg ? [{ productId, name: PACK_NAMES[productId] ?? '', credits, price: pkg.product.priceString, pkg }] : [];
+    });
+  } catch {
+    return null;
+  }
+}
+
+export type PackOutcome =
+  /** Paid, and the credits are on the account. */
+  | 'added'
+  /** Paid; the credits are still on their way. */
+  | 'late'
+  | Exclude<PurchaseOutcome, 'active' | 'notFound'>;
+
+/** How long to wait for the credits: the webhook usually takes a few seconds. */
+const CREDITS_WAIT_MS = 25_000;
+const CREDITS_POLL_MS = 2_000;
+
+export async function purchasePack(pack: Pack): Promise<PackOutcome> {
+  if (!rc) return 'failed';
+  const at = identity;
+  // Without the balance before, there is no telling later whether the credits arrived.
+  const before = await getCredits().catch(() => null);
+  if (!before) return 'network';
+  try {
+    await rc.Purchases.purchasePackage(pack.pkg);
+  } catch (e) {
+    const code = String((e as { code?: unknown }).code ?? '');
+    if (code === rc.CANCELLED || (e as { userCancelled?: boolean }).userCancelled) return 'cancelled';
+    if (code === rc.PENDING) return 'pending';
+    if (code === rc.NETWORK) return 'network';
+    if (code === rc.NOT_ALLOWED) return 'notAllowed';
+    if (code === rc.UNAVAILABLE) return 'unavailable';
+    return 'failed';
+  }
+  if (at !== identity) return 'cancelled';
+  // Asks the server to look now; it adds the pack at once if that is switched on.
+  await syncMembership().catch(() => false);
+  const until = Date.now() + CREDITS_WAIT_MS;
+  for (;;) {
+    const now = await getCredits().catch(() => null);
+    if (at !== identity) return 'cancelled';
+    if (now && now.balance > before.balance) return 'added';
+    if (Date.now() >= until) return 'late';
+    await new Promise((r) => setTimeout(r, CREDITS_POLL_MS));
+  }
+}
+
+/** Apple's own screen for an offer code. Google's comes with the HEROHERO offer (phase 8). */
+export const canRedeemCode = paymentsReady && Platform.OS === 'ios';
+
+export async function redeemCode(): Promise<void> {
+  if (!rc || !configured || Platform.OS !== 'ios') return;
+  // The purchase, if any, arrives through the store listener above.
+  await rc.Purchases.presentCodeRedemptionSheet().catch(() => {});
 }
 
 export async function restore(): Promise<PurchaseOutcome> {

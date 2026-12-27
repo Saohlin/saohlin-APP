@@ -71,6 +71,18 @@ export type EntitlementHint = {
   trialTotal: number;
 };
 
+/**
+ * AI credits, for display and navigation. The server holds and charges them; an
+ * account that is not on credits yet has `on: false` and sees no credit screens.
+ */
+export type CreditsHint = {
+  on: boolean;
+  /** Free to spend now. Below zero after a refund of credits that were already used. */
+  available: number;
+  /** What the first membership brings. */
+  welcome: number;
+};
+
 export type UserSettings = {
   notifications: boolean;
   voicePlayback: boolean;

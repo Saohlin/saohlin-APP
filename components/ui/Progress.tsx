@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { Text } from './Text';
 import { cx } from './cx';
@@ -81,6 +81,25 @@ export function StepBar({
         />
       ))}
     </View>
+  );
+}
+
+/** The credit balance in the chat header. Opens the membership screen. */
+export function CreditsPill({ available, onPress, className }: { available: number; onPress: () => void; className?: string }) {
+  const { tp, formatNumber } = useI18n();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      hitSlop={10}
+      onPress={onPress}
+      className={cx(
+        'flex-row items-center gap-xs self-center rounded-pill border border-edge bg-glass/glass-soft px-sm py-xxs active:opacity-70',
+        className,
+      )}>
+      <Text variant="micro" tone="secondary">
+        {tp('credits.count', available, { count: formatNumber(available) })}
+      </Text>
+    </Pressable>
   );
 }
 

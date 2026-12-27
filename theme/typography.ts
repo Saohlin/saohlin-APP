@@ -72,6 +72,8 @@ export const type = {
   titleLg: michroma(22, 31, 2.2),
   /** Chat greeting ("Ahoj, Terezo."). The only Michroma token that isn't uppercase. */
   greeting: { ...michroma(18.5, 26, 0.3), textTransform: 'none' as const },
+  /** The credit balance on the membership screen. */
+  balance: inter(56, 64, fonts.bodySemibold),
   /** Section titles and the chat header */
   title: michroma(15, 23, 1.8),
   /**

@@ -75,6 +75,17 @@ Deno.test('paywall: the message is held, not lost, and resumes in place', () => 
   eq([s.phase, s.messages[0].status, s.inFlight, s.notice], ['sending', 'sending', K, null]);
 });
 
+Deno.test('no credits: the message is held with what the server counted, and resumes in place', () => {
+  let s = run([
+    { type: 'send', clientMsgId: K, text: 'Ještě jedna otázka', now },
+    ev({ event: 'limit', data: { code: 'NO_CREDITS', message: 'Její text', conversationId: 'conv', userMessageId: 'u9', available: 5, needed: 10 } }),
+  ]);
+  eq([s.phase, s.messages.length, s.messages[0].status, s.conversationId, busy(s)], ['idle', 1, 'held', 'conv', false]);
+  eq(s.notice, { kind: 'noCredits', message: 'Její text', userMessageId: 'u9', available: 5, needed: 10 });
+  s = run([{ type: 'resume', userMessageId: 'u9' }], s);
+  eq([s.phase, s.messages[0].status, s.notice], ['sending', 'sending', null]);
+});
+
 Deno.test('daily cap and AI paused: not stored, so the text goes back into the composer', () => {
   for (const code of ['DAILY_CAP', 'AI_PAUSED'] as const) {
     const s = run([

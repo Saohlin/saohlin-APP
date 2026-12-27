@@ -1,9 +1,9 @@
 import { Redirect, type Href } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 
 import { LoadingState } from '../components/ui';
 import { useSession } from './SessionProvider';
-import type { AuthStatus } from './types';
+import type { AuthStatus, CreditsHint, EntitlementHint } from './types';
 
 /** Where a given status belongs, if it is not where it is. */
 export const HOME_FOR: Record<AuthStatus, Href | null> = {
@@ -62,14 +62,26 @@ export function RequireGuest({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Members, free replies, and anybody with credits left: bought credits outlive the membership. */
+export function mayEnter(entitlement: EntitlementHint, credits: CreditsHint): boolean {
+  return entitlement.active || entitlement.trialRemaining > 0 || (credits.on && credits.available > 0);
+}
+
 /**
  * Subscribe first (Claudia, 24 Nov 2026: no free trial at launch). Inside the
- * signed-in app, a user who is neither a member nor has free replies left is
- * sent to /membership. Navigation only: the server refuses AI calls anyway.
+ * signed-in app, a user who is not a member and has neither free replies nor
+ * credits left is sent to /membership. Navigation only: the server decides.
+ *
+ * Somebody let in by their credits stays until the app is opened again: the reply
+ * that used the last ones must not disappear while it is being read.
  */
 export function RequireMembership({ children }: { children: ReactNode }) {
-  const { entitlement } = useSession();
-  if (!entitlement.active && entitlement.trialRemaining <= 0) return <Redirect href="/membership" />;
+  const { entitlement, credits, session } = useSession();
+  const enteredWithCredits = useRef<string | null>(null);
+  const userId = session?.userId ?? null;
+  if (!entitlement.active && credits.on && credits.available > 0) enteredWithCredits.current = userId;
+  const stays = userId !== null && enteredWithCredits.current === userId;
+  if (!mayEnter(entitlement, credits) && !stays) return <Redirect href="/membership" />;
   return <>{children}</>;
 }
 

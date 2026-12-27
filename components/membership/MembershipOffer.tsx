@@ -77,8 +77,8 @@ function noticeFor(outcome: PurchaseOutcome, restoring: boolean): Notice | null 
  * when the session says the user is a member.
  */
 export function MembershipOffer({ gate = false, onClose }: { gate?: boolean; onClose?: () => void }) {
-  const { t } = useI18n();
-  const { entitlement, session, refresh, signOut } = useSession();
+  const { t, tp } = useI18n();
+  const { entitlement, credits, session, refresh, signOut } = useSession();
   const { colors } = useTheme();
 
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -128,6 +128,22 @@ export function MembershipOffer({ gate = false, onClose }: { gate?: boolean; onC
     else setNotice(noticeFor(outcome, true));
   }, [done]);
 
+  // With credits, AI is not in the monthly price, and the screen says so before the purchase.
+  const message = credits.on
+    ? 'membership.creditsMessage'
+    : gate
+      ? 'membership.gateMessage'
+      : 'membership.paywallMessage';
+  const benefits = credits.on
+    ? [
+        t('membership.creditsBenefitCards'),
+        t('welcome.benefitJournal'),
+        ...(credits.welcome > 0
+          ? [t('membership.creditsBenefitWelcome', { credits: tp('credits.count', credits.welcome) })]
+          : []),
+      ]
+    : BENEFITS.map((key) => t(key).replace(/\n/g, ' '));
+
   const links: (readonly [string, () => void])[] = [
     [t('membership.restore'), () => void onRestore()],
     [t('legal.termsShort'), () => openLegal('terms')],
@@ -173,7 +189,7 @@ export function MembershipOffer({ gate = false, onClose }: { gate?: boolean; onC
               {t(gate ? 'membership.gateTitle' : 'membership.paywallTitle')}
             </Text>
             <Text variant="body" tone="secondary" center className="max-w-[300px]">
-              {t(gate ? 'membership.gateMessage' : 'membership.paywallMessage')}
+              {t(message)}
             </Text>
           </View>
 
@@ -210,8 +226,8 @@ export function MembershipOffer({ gate = false, onClose }: { gate?: boolean; onC
               className="pb-xxs">
               {t('membership.includes')}
             </Text>
-            {BENEFITS.map((key) => (
-              <View key={key} className="flex-row gap-sm">
+            {benefits.map((benefit) => (
+              <View key={benefit} className="flex-row gap-sm">
                 {/* The welcome screen's shield tick, same size and colour, centred on
                    the first line of text rather than on the whole block. */}
                 <View style={{ height: typeScale.chat.lineHeight, justifyContent: 'center' }}>
@@ -219,10 +235,15 @@ export function MembershipOffer({ gate = false, onClose }: { gate?: boolean; onC
                 </View>
                 {/* The welcome screen breaks these lines by hand; here they wrap on their own. */}
                 <Text variant="chat" tone="secondary" className="flex-1">
-                  {t(key).replace(/\n/g, ' ')}
+                  {benefit}
                 </Text>
               </View>
             ))}
+            {credits.on ? (
+              <Text variant="caption" tone="secondary">
+                {t('membership.creditsNote')}
+              </Text>
+            ) : null}
           </View>
         </View>
         {/* Scrolls with the page (Asma, 5 Dec 2026): not pinned to the bottom. */}

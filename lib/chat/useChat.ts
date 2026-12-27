@@ -19,7 +19,14 @@ import { uuidv4 } from './uuid';
 const newId = () => uuidv4();
 const nowIso = () => new Date().toISOString();
 
-export function useChat(opts: { conversationId?: string | null; onPaywall?: () => void } = {}) {
+export function useChat(
+  opts: {
+    conversationId?: string | null;
+    onPaywall?: () => void;
+    /** The server reported the balance: after a paid reply, or with a refusal. */
+    onCredits?: (available: number) => void;
+  } = {},
+) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const stateRef = useRef<ChatState>(state);
   stateRef.current = state;
@@ -57,6 +64,9 @@ export function useChat(opts: { conversationId?: string | null; onPaywall?: () =
   const run = useCallback(async (key: string, req: ChatRequest) => {
     const onEvent = (e: ChatEvent) => {
       if (!mounted.current) return;
+      // Before the state changes: a held message looks at the balance to decide whether to go again.
+      if (e.event === 'limit' && e.data.code === 'NO_CREDITS') opts.onCredits?.(e.data.available ?? 0);
+      if (e.event === 'done' && e.data.credits) opts.onCredits?.(e.data.credits.available);
       dispatch({ type: 'event', e, clientMsgId: key, now: nowIso() });
       if (e.event === 'limit' && e.data.code === 'RATE_LIMITED') {
         // Quiet retry after the given delay; same clientMsgId.

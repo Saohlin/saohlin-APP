@@ -59,8 +59,8 @@ function DetailRow({ icon, label, value, muted }: { icon: IconName; label: strin
  * zodiac sign, gender), the membership state, and the edit button pinned below.
  */
 export default function ProfileTab() {
-  const { t } = useI18n();
-  const { profile, entitlement } = useSession();
+  const { t, tp, formatNumber } = useI18n();
+  const { profile, entitlement, credits } = useSession();
   const { colors } = useTheme();
   const router = useRouter();
 
@@ -158,15 +158,26 @@ export default function ProfileTab() {
                   : ends
                     ? t('membership.endsOn', { date: ends })
                     : t('membership.noCommitment')
-                : t('membership.trialLeft', {
-                    remaining: String(Math.max(0, entitlement.trialRemaining)),
-                    total: String(entitlement.trialTotal),
-                  })}
+                : credits.on
+                  ? t('membership.creditsMessage')
+                  : t('membership.trialLeft', {
+                      remaining: String(Math.max(0, entitlement.trialRemaining)),
+                      total: String(entitlement.trialTotal),
+                    })}
             </Text>
           </View>
         </View>
         {/* On its own line under the text, across the full width of the card. */}
-        {member ? (
+        {credits.on ? (
+          // On credits: everything about the membership and the balance is on its own screen.
+          <ListRow
+            icon="star"
+            title={t('credits.open')}
+            value={tp('credits.count', credits.available, { count: formatNumber(credits.available) })}
+            onPress={() => router.push('/wallet')}
+          />
+        ) : null}
+        {credits.on && member ? null : member ? (
           // Changing or cancelling happens in the store's own subscription page.
           <Pressable
             accessibilityRole="button"

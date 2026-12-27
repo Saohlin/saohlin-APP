@@ -230,6 +230,19 @@ export const cs = {
     errorUnavailable: 'CLAUDIA AI je teď dočasně nedostupná. Pracujeme na tom a brzy bude zpátky.',
     errorSession: 'Tvoje přihlášení vypršelo. Přihlas se prosím znovu.',
     held: 'Odpovím ti, jakmile bude tvoje členství aktivní.',
+    // DRAFT: AI credits.
+    heldCredits: 'Odpovím ti, jakmile budeš mít dost kreditů.',
+    helpNow: 'Potřebuješ pomoc hned?',
+    needCreditsTitle: 'Nestačí ti kredity',
+    needCreditsVoice: 'Na poslech téhle odpovědi teď nemáš dost kreditů. Přečíst si ji můžeš dál.',
+    needCreditsDictation: 'Na přepis téhle nahrávky teď nemáš dost kreditů. Nahrávka zůstává uložená, můžeš ji přepsat později.',
+    listenPrice: {
+      one: 'Poslech za {count} kredit',
+      few: 'Poslech za {count} kredity',
+      other: 'Poslech za {count} kreditů',
+    } as Plural,
+    voicePrice: 'Přepis bude stát {credits}',
+    voiceFree: 'Do {minutes} min zdarma, pak {credits} za {block} min',
     aiPausedAction: 'Otevřít nastavení',
     clear: 'Smazat rozhovor',
     clearTitle: 'Smazat tenhle rozhovor?',
@@ -327,6 +340,8 @@ export const cs = {
     consentRequired:
       'Do deníku teď nejde psát, protože chybí souhlas se zpracováním citlivých údajů. Obnovíš ho v nastavení.',
     entryGone: 'Tenhle zápis už neexistuje, takže ho nejde uložit. Text si můžeš zkopírovat.',
+    // DRAFT
+    membershipNeeded: 'Nové zápisy jsou součástí členství. Co už máš napsané, ti zůstává.',
     waitMoment: 'Jde to rychle za sebou. Zkus to prosím za chvilku.',
     waitMinutes: 'Teď je toho hodně najednou. Zkus to prosím za pár minut.',
     waitTomorrow: 'Dnešní počet zápisů je vyčerpaný. Pokračovat můžeš zítra.',
@@ -386,6 +401,9 @@ export const cs = {
     nextTomorrow: 'Další kartu si vytáhneš zítra.',
     openCard: 'Otevřít kartu',
     emptyTitle: 'Karty právě připravujeme',
+    // DRAFT
+    membershipTitle: 'Karty patří k členství',
+    membershipMessage: 'S aktivním členstvím na tebe každý den čeká nová karta.',
     emptyMessage: 'Brzy si tu vytáhneš svou první kartu.',
     loadFailed: 'Karty se nepodařilo načíst',
     drawFailed: 'Kartu se nepodařilo vytáhnout. Zkus to prosím znovu.',
@@ -463,6 +481,49 @@ export const cs = {
     signOutMessage: 'Kdykoli se můžeš znovu přihlásit e-mailem a heslem.',
   },
 
+  // DRAFT: membership and AI credits (wallet mock-up, Claudia 20 Dec 2026), wording hers to approve.
+  credits: {
+    title: 'Moje členství',
+    planName: 'Členství SAOHLIN',
+    active: 'Aktivní',
+    inactive: 'Není aktivní',
+    available: 'Dostupné AI kredity',
+    buy: 'Koupit kredity',
+    redeem: 'Uplatnit promo kód',
+    history: 'Historie kreditů',
+    neverExpire: 'Zakoupené kredity nevyprší.',
+    count: {
+      one: '{count} kredit',
+      few: '{count} kredity',
+      other: '{count} kreditů',
+    } as Plural,
+    open: 'Členství a kredity',
+    loadFailed: 'Nepodařilo se načíst.',
+    buyMessage: 'Kredity používáš na rozhovory s CLAUDIA AI, poslech odpovědí a diktování.',
+    buyOne: 'Koupit',
+    // Read aloud by screen readers.
+    buyFor: 'Koupit za {price}',
+    buying: 'Dokončuji nákup…',
+    needsMembership: 'Další kredity si můžeš koupit s aktivním členstvím. Ty, které máš, ti zůstávají.',
+    pricesTitle: 'Kolik co stojí',
+    priceReply: 'Odpověď CLAUDIA AI: 10 kreditů',
+    priceVoice: 'Poslech odpovědi: 10 kreditů za každých začatých 300 znaků',
+    priceDictation: 'Diktování: první 2 minuty zdarma, pak 10 kreditů za každých začatých 5 minut',
+    priceFree: 'Opakovaný poslech, nepovedené odpovědi a pomoc v krizi nestojí nic.',
+    added: 'Hotovo, na účet přibylo {credits}.',
+    late: 'Platba proběhla. Kredity se na účtu objeví během chvilky.',
+    packUnavailable: 'Kredity teď v obchodě nejsou dostupné. Zkus to prosím později.',
+    historyEmptyTitle: 'Zatím nic',
+    historyEmptyMessage: 'Tady uvidíš, kolik kreditů přibylo a na co se použily.',
+    kindWelcome: 'Kredity na uvítanou',
+    kindPurchase: 'Nákup kreditů',
+    kindRefund: 'Vrácená platba',
+    kindRefundReversed: 'Vrácení platby zrušeno',
+    kindCorrection: 'Úprava',
+    kindReply: 'Odpověď CLAUDIA AI',
+    kindVoice: 'Poslech odpovědi',
+    kindDictation: 'Diktování',
+  },
   membership: {
     title: 'Členství',
     statusActive: 'Aktivní členství',
@@ -483,6 +544,11 @@ export const cs = {
     paywallMessage: 'Tvůj výklad zdarma jsi využila. Členstvím získáš CLAUDIA AI naplno.',
     billingProblemTitle: 'Platba neproběhla',
     billingProblemMessage: 'Zkontroluj prosím způsob platby, ať o přístup nepřijdeš.',
+    // DRAFT: the same screen once AI is paid with credits.
+    creditsMessage: 'Členstvím si otevřeš karty, kartu na každý den a svůj deník.',
+    creditsBenefitCards: 'Všechny karty SAOHLIN a karta na každý den.',
+    creditsBenefitWelcome: 'Na uvítanou {credits} pro CLAUDIA AI.',
+    creditsNote: 'CLAUDIA AI není součástí měsíční ceny. Platí se zvlášť kredity, které si koupíš, jen když je chceš.',
     // DRAFT: membership benefits copy pending.
     noCommitment: 'Žádný závazek.',
     includes: 'Co ti členství dává',
@@ -522,6 +588,8 @@ export const cs = {
     deleteAccountTitle: 'Opravdu smazat účet?',
     deleteAccountMessage:
       'Smažeme všechno: rozhovory, deník, výklady i to, co si o tobě CLAUDIA AI pamatuje. Tohle nejde vzít zpět.',
+    // DRAFT: shown only to somebody with credits left.
+    deleteAccountCredits: 'Na účtu ti zbývá {credits}. Smazáním účtu o ně přijdeš a nejde je vrátit.',
     // DRAFT: shown only to a subscriber.
     deleteAccountSubscription:
       'Pozor: smazání účtu nezruší předplatné. Zruš ho prosím v nastavení předplatného v App Store nebo Google Play.',

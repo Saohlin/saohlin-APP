@@ -8,8 +8,10 @@ export {
   RequirePaidRoute,
   RequireSessionOnly,
 } from './guards';
+export { mayEnter } from './guards';
 export type {
   AuthStatus,
+  CreditsHint,
   DeeperAnswers,
   EntitlementHint,
   Gender,

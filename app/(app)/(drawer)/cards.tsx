@@ -71,7 +71,9 @@ export default function Cards() {
   const draw = useDrawCard();
   const ids = useShuffledIds(deck.data);
   const [drawFailed, setDrawFailed] = useState(false);
-  const { tester } = useSession();
+  const { tester, entitlement } = useSession();
+  /** Here on credits alone: the chat is open, a new card belongs to the membership. */
+  const member = entitlement.active || entitlement.trialRemaining > 0;
   /** A tester asked for another card today: show the deck again. */
   const [again, setAgain] = useState(false);
 
@@ -125,11 +127,12 @@ export default function Cards() {
         onError: (error) => {
           // A card unpublished since the deck loaded: load the deck again and let the user pick anew.
           if (error instanceof CardsError && error.kind === 'notFound') void deck.refetch();
-          setDrawFailed(true);
+          if (error instanceof CardsError && error.kind === 'membership') router.push('/paywall');
+          else setDrawFailed(true);
         },
       });
     },
-    [deck, draw, openCard],
+    [deck, draw, openCard, router],
   );
 
   const renderSlot: ListRenderItem<string> = useCallback(
@@ -193,6 +196,20 @@ export default function Cards() {
     return (
       <Screen header={header}>
         <EmptyState icon={null} title={t('cards.emptyTitle')} message={t('cards.emptyMessage')} />
+      </Screen>
+    );
+  }
+
+  if (!loading && !member) {
+    return (
+      <Screen header={header}>
+        <EmptyState
+          icon={null}
+          title={t('cards.membershipTitle')}
+          message={t('cards.membershipMessage')}
+          actionLabel={t('membership.activate')}
+          onAction={() => router.push('/paywall')}
+        />
       </Screen>
     );
   }

@@ -9,6 +9,7 @@ import {
   Banner,
   ChatBubble,
   ChatComposer,
+  CreditsPill,
   CrisisCard,
   Dialog,
   DictationBar,
@@ -32,10 +33,12 @@ import {
 } from '../../../components/ui';
 import { useI18n, type Dictionary, type Path } from '../../../i18n';
 import { crisisResources } from '../../../lib/api/chat';
+import { getDictationRules, getVoicePrices, type DictationRules } from '../../../lib/api/credits';
 import { sttAvailable } from '../../../lib/api/stt';
 import { ttsAvailable, type TtsErrorCode } from '../../../lib/api/tts';
 import { JournalError, saveMessage } from '../../../lib/api/journal';
 import { copyText } from '../../../lib/clipboard';
+import { canAnswerHeld, dictationPrice } from '../../../lib/credits';
 import type { Notice, UiMessage } from '../../../lib/chat/reducer';
 import { useChat } from '../../../lib/chat/useChat';
 import { uuidv4 } from '../../../lib/chat/uuid';
@@ -57,7 +60,7 @@ const MAX_VOICE_MESSAGE_CHARS = 10000;
 
 /** What to tell the user when a voice message did not become text. `denied` has its own dialog. */
 /** Voice replies: the message for each problem (docs/voice/VOICE_REPLIES.md 5.4). */
-const LISTEN_PROBLEM: Record<TtsErrorCode, Path<Dictionary>> = {
+const LISTEN_PROBLEM: Record<Exclude<TtsErrorCode, 'NO_CREDITS'>, Path<Dictionary>> = {
   DAILY_LIMIT: 'chat.listenDailyLimit',
   RATE_LIMITED: 'chat.listenBusy',
   TTS_BUSY: 'chat.listenBusy',
@@ -107,11 +110,11 @@ const VOICE_PROBLEM: Partial<Record<DictationProblem, Path<Dictionary>>> = {
  * stored message, so no text travels back from the phone.
  */
 export default function Chat() {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const router = useRouter();
   const navigation = useNavigation();
   const { c, opener, card: cardName } = useLocalSearchParams<{ c?: string; opener?: string; card?: string }>();
-  const { profile, entitlement, refresh, tester, session } = useSession();
+  const { profile, entitlement, credits, refresh, setCreditsLeft, tester, session } = useSession();
 
   const [draft, setDraft] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -132,8 +135,11 @@ export default function Chat() {
   const [thinkingLong, setThinkingLong] = useState(false);
   const [storedCrisis, setStoredCrisis] = useState<CrisisLine[]>([]);
 
-  const chat = useChat({ conversationId: c ?? null, onPaywall: () => router.push('/paywall') });
+  const chat = useChat({ conversationId: c ?? null, onPaywall: () => router.push('/paywall'), onCredits: setCreditsLeft });
   const { state } = chat;
+
+  /** Too few credits to listen or to transcribe: a dialog with the way to more. */
+  const [needCredits, setNeedCredits] = useState<'voice' | 'dictation' | null>(null);
 
   // Voice messages (docs/voice/VOICE_INPUT_PLAN.md): the text lands in the box,
   // the user checks it and sends it. Off ("Připravujeme") until the server says
@@ -153,12 +159,33 @@ export default function Chat() {
   const dictation = useDictation((text) => {
     setDraft((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text));
     setVoiceUsed(true);
+    // Credits: the recording may have cost some, and used up some of today's free time.
+    if (credits.on) {
+      void refresh().catch(() => {});
+      void loadRules();
+    }
   });
+  const [rules, setRules] = useState<DictationRules | null>(null);
+  const loadRules = useCallback(async () => setRules(await getDictationRules().catch(() => null)), []);
+  useEffect(() => {
+    if (credits.on && voiceAvailable) void loadRules();
+  }, [credits.on, voiceAvailable, loadRules]);
+  const recordingPrice = dictationPrice(rules, dictation.seconds);
+  const recordingNote = !rules?.on
+    ? undefined
+    : recordingPrice > 0
+      ? t('chat.voicePrice', { credits: tp('credits.count', recordingPrice) })
+      : t('chat.voiceFree', {
+          minutes: Math.round(rules.freeSeconds / 60),
+          credits: tp('credits.count', rules.credits),
+          block: Math.round(rules.blockSeconds / 60),
+        });
   const [micDenied, setMicDenied] = useState(false);
   const { problem: voiceProblem, dismissProblem } = dictation;
   useEffect(() => {
     if (!voiceProblem) return;
     if (voiceProblem === 'denied') setMicDenied(true);
+    else if (voiceProblem === 'NO_CREDITS') setNeedCredits('dictation');
     else {
       const key = VOICE_PROBLEM[voiceProblem];
       if (key) setToast({ tone: 'warning', message: t(key) });
@@ -178,14 +205,38 @@ export default function Chat() {
       live = false;
     };
   }, []);
-  const replyAudio = useReplyAudio((code) =>
-    setToast({ tone: code === 'DAILY_LIMIT' || code === 'OFFLINE' ? 'warning' : 'error', message: t(LISTEN_PROBLEM[code]) }),
-  );
+  const replyAudio = useReplyAudio((code) => {
+    if (code === 'NO_CREDITS') setNeedCredits('voice');
+    else setToast({ tone: code === 'DAILY_LIMIT' || code === 'OFFLINE' ? 'warning' : 'error', message: t(LISTEN_PROBLEM[code]) });
+  });
   const { stop: stopListening } = replyAudio;
   // Another conversation: the answer being read belongs to the old one.
   useEffect(() => {
     stopListening();
   }, [state.conversationId, stopListening]);
+  // What the first listen of each answer costs, shown under the answer before the tap.
+  const [voicePrices, setVoicePrices] = useState<Record<string, number>>({});
+  const pricesAsked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!credits.on || !listenAvailable) return;
+    const ids = state.messages
+      .filter((m) => m.role === 'assistant' && m.status === 'done' && m.id && !pricesAsked.current.has(m.id))
+      .map((m) => m.id!);
+    if (!ids.length) return;
+    ids.forEach((id) => pricesAsked.current.add(id));
+    void getVoicePrices(ids)
+      .then((p) => setVoicePrices((prev) => ({ ...prev, ...p })))
+      // Asked again with the next answer; the server never charges more than it shows here.
+      .catch(() => ids.forEach((id) => pricesAsked.current.delete(id)));
+  }, [credits.on, listenAvailable, state.messages]);
+  // Once it plays it is paid for, and stays free.
+  const playingId = replyAudio.state.phase === 'playing' ? replyAudio.state.messageId : null;
+  useEffect(() => {
+    if (!playingId || !voicePrices[playingId]) return;
+    setVoicePrices((prev) => ({ ...prev, [playingId]: 0 }));
+    void refresh().catch(() => {});
+  }, [playingId, voicePrices, refresh]);
+
   const listenTo = useCallback(
     (m: UiMessage) => {
       if (!listenAvailable) return inProgress();
@@ -268,21 +319,31 @@ export default function Chat() {
   }, [state.restoreDraft, chat]);
 
   // Back from the paywall: re-read the membership; if it is active, answer the held message in place.
-  const heldId = state.notice?.kind === 'paywall' ? state.notice.userMessageId : null;
+  const waiting = state.notice?.kind === 'paywall' || state.notice?.kind === 'noCredits' ? state.notice : null;
+  const heldId = waiting?.userMessageId || null;
   useFocusEffect(
     useCallback(() => {
-      if (heldId) void refresh();
-    }, [heldId, refresh]),
+      if (heldId || credits.on) void refresh().catch(() => {});
+    }, [heldId, credits.on, refresh]),
   );
   useEffect(() => {
-    if (heldId && entitlement.active) chat.resume(heldId);
-  }, [heldId, entitlement.active, chat]);
+    if (!heldId || !waiting) return;
+    const ready = waiting.kind === 'paywall' ? entitlement.active : canAnswerHeld(waiting, credits.available);
+    if (ready) chat.resume(heldId);
+  }, [heldId, waiting, entitlement.active, credits.available, chat]);
 
   // A reopened conversation that held a crisis card shows the lines again.
   const hasCrisisEvent = state.messages.some((m) => m.eventKind === 'crisis_resources');
   useEffect(() => {
     if (hasCrisisEvent) void crisisResources().then(setStoredCrisis).catch(() => {});
   }, [hasCrisisEvent]);
+  // Out of credits: help in a crisis is one tap away and never costs anything.
+  const outOfCredits = state.notice?.kind === 'noCredits';
+  const [showHelp, setShowHelp] = useState(false);
+  useEffect(() => {
+    setShowHelp(false);
+    if (outOfCredits) void crisisResources().then(setStoredCrisis).catch(() => {});
+  }, [outOfCredits]);
 
   // Screen readers hear a reply once, when it is complete, not sentence by sentence.
   const lastMessage = state.messages[state.messages.length - 1];
@@ -413,6 +474,7 @@ export default function Chat() {
               warnBeforeSeconds={WARN_BEFORE_SECONDS}
               onDone={() => void dictation.stop()}
               onCancel={() => void dictation.cancel()}
+              note={recordingNote}
             />
           )}
         </View>
@@ -437,6 +499,9 @@ export default function Chat() {
               className="mt-xxs"
               onPress={() => router.push('/paywall')}
             />
+          ) : null}
+          {credits.on ? (
+            <CreditsPill available={credits.available} onPress={() => router.push('/wallet')} className="mt-xxs" />
           ) : null}
         </>
       }>
@@ -478,10 +543,17 @@ export default function Chat() {
                 : undefined
             }
             failedMessage={t(failureCopy(state.notice, !!m.id))}
-            heldMessage={t('chat.held')}
+            heldMessage={t(credits.on ? 'chat.heldCredits' : 'chat.held')}
+            // A conversation opened again: the notice is gone, the message still waits.
+            onResume={
+              m.status === 'held' && !heldId && !chat.busy && m.id && m.key === lastUserKey && (credits.on || entitlement.active)
+                ? () => chat.resume(m.id!)
+                : undefined
+            }
             onCopy={copyQuietly}
             onListen={() => listenTo(m)}
             listen={listenPhase(m)}
+            listenPrice={m.id ? voicePrices[m.id] : undefined}
             onMenu={setPicked}
             onOpenEntry={(id) => router.push({ pathname: '/journal/[id]', params: { id } })}
             footer={marksFor(m)}
@@ -497,10 +569,18 @@ export default function Chat() {
         <NoticeView
           notice={state.notice}
           onPaywall={() => router.push('/paywall')}
+          onBuy={() => router.push('/wallet/buy')}
           onSettings={() => router.push('/settings')}
           onUndo={(id) => void chat.undoClear(id)}
           onDismiss={chat.dismissNotice}
         />
+        {outOfCredits && storedCrisis.length ? (
+          showHelp ? (
+            <CrisisCard lines={storedCrisis} />
+          ) : (
+            <TextButton title={t('chat.helpNow')} onPress={() => setShowHelp(true)} className="self-center" />
+          )
+        ) : null}
       </ScrollView>
 
       <View className="px-gutter">
@@ -516,6 +596,19 @@ export default function Chat() {
         onConfirm={() => {
           setMicDenied(false);
           void Linking.openSettings();
+        }}
+      />
+
+      <Dialog
+        visible={needCredits !== null}
+        onClose={() => setNeedCredits(null)}
+        title={t('chat.needCreditsTitle')}
+        message={t(needCredits === 'dictation' ? 'chat.needCreditsDictation' : 'chat.needCreditsVoice')}
+        confirmLabel={t('credits.buy')}
+        cancelLabel={t('common.close')}
+        onConfirm={() => {
+          setNeedCredits(null);
+          router.push('/wallet/buy');
         }}
       />
 
@@ -647,9 +740,11 @@ function MessageView({
   onRetry,
   failedMessage,
   heldMessage,
+  onResume,
   onCopy,
   onListen,
   listen,
+  listenPrice,
   onMenu,
   onOpenEntry,
   footer,
@@ -660,14 +755,17 @@ function MessageView({
   onRetry?: () => void;
   failedMessage: string;
   heldMessage: string;
+  onResume?: () => void;
   onCopy: (text: string) => void;
   onListen: () => void;
   listen: ListenPhase;
+  listenPrice?: number;
   onMenu: (m: UiMessage) => void;
   onOpenEntry: (id: string) => void;
   /** The testing marks under a finished answer, on tester accounts. */
   footer?: ReactNode;
 }) {
+  const { t } = useI18n();
   if (m.role === 'event') {
     if (m.eventKind === 'crisis_resources') return <CrisisCard lines={crisisLines} />;
     if (m.eventKind === 'journal_shared') {
@@ -687,6 +785,7 @@ function MessageView({
         onCopy={() => onCopy(m.text)}
         onListen={onListen}
         listen={listen}
+        listenPrice={listenPrice}
         onLongPress={menu}
         footer={footer}
       />
@@ -697,6 +796,7 @@ function MessageView({
       <ChatBubble sender="user" label={userLabel} text={m.text} onLongPress={menu} />
       {m.status === 'failed' ? <MessageFailed message={failedMessage} onRetry={onRetry} className="pt-xxs" /> : null}
       {m.status === 'held' ? <InlineMessage tone="info" message={heldMessage} className="self-end pt-xxs" /> : null}
+      {onResume ? <TextButton title={t('chat.retry')} icon="refresh" onPress={onResume} className="self-end" /> : null}
     </View>
   );
 }
@@ -707,9 +807,11 @@ function NoticeView({
   onSettings,
   onUndo,
   onDismiss,
+  onBuy,
 }: {
   notice: Notice | null;
   onPaywall: () => void;
+  onBuy: () => void;
   onSettings: () => void;
   onUndo: (conversationId: string) => void;
   onDismiss: () => void;
@@ -719,6 +821,8 @@ function NoticeView({
   switch (notice.kind) {
     case 'paywall':
       return <Banner tone="info" message={notice.message} actionLabel={t('membership.activate')} onAction={onPaywall} />;
+    case 'noCredits':
+      return <Banner tone="info" message={notice.message} actionLabel={t('credits.buy')} onAction={onBuy} />;
     case 'dailyCap':
       // Her warm message, no error styling (screen 19).
       return <LimitReachedState message={notice.message} className="flex-none py-lg" />;

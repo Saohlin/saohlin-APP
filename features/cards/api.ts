@@ -14,9 +14,10 @@ const CARD_COLUMNS = 'id, position, name, keywords, quote, message, step, mantra
  *   offline   no answer from the server (no connection, or the 10 s timeout)
  *   session   signed out or the token expired
  *   notFound  the card is not published (any more)
+ *   membership  a new card needs an active membership
  *   unknown   anything else
  */
-export type CardsErrorKind = 'offline' | 'session' | 'notFound' | 'unknown';
+export type CardsErrorKind = 'offline' | 'session' | 'notFound' | 'membership' | 'unknown';
 
 export class CardsError extends Error {
   constructor(readonly kind: CardsErrorKind) {
@@ -32,6 +33,7 @@ export function classify(error: SupabaseError | unknown): CardsErrorKind {
   const code = e.code ?? '';
   const message = e.message ?? '';
   if (code === 'P0002') return 'notFound';
+  if (message.includes('MEMBERSHIP_REQUIRED')) return 'membership';
   if (code === '42501' || code === 'PGRST301' || code === '401') return 'session';
   // supabase-js reports a failed or aborted fetch with no SQLSTATE.
   if (!code || e.name === 'AbortError' || /network|fetch|abort|timed? ?out/i.test(message)) return 'offline';

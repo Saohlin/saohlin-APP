@@ -32,7 +32,7 @@ const DOWNLOAD_TIMEOUT_MS = 30_000;
 /** The server's codes (supabase/functions/_shared/tts/tts.ts), plus the phone's own. */
 export type TtsErrorCode =
   | 'UNAUTHENTICATED' | 'INVALID_INPUT' | 'NOT_AVAILABLE' | 'AI_PAUSED' | 'NOT_FOUND' | 'TOO_LONG'
-  | 'RATE_LIMITED' | 'DAILY_LIMIT' | 'TTS_BUSY' | 'TTS_QUOTA' | 'TTS_FAILED' | 'PART_NOT_READY' | 'OFFLINE';
+  | 'RATE_LIMITED' | 'DAILY_LIMIT' | 'NO_CREDITS' | 'TTS_BUSY' | 'TTS_QUOTA' | 'TTS_FAILED' | 'PART_NOT_READY' | 'OFFLINE';
 
 export type TtsError = { kind: 'error'; code: TtsErrorCode; retryable: boolean };
 /**
@@ -57,7 +57,7 @@ const links = (v: unknown): string[] =>
 
 const CODES = new Set<string>([
   'UNAUTHENTICATED', 'INVALID_INPUT', 'NOT_AVAILABLE', 'AI_PAUSED', 'NOT_FOUND', 'TOO_LONG',
-  'RATE_LIMITED', 'DAILY_LIMIT', 'TTS_BUSY', 'TTS_QUOTA', 'TTS_FAILED', 'PART_NOT_READY',
+  'RATE_LIMITED', 'DAILY_LIMIT', 'NO_CREDITS', 'TTS_BUSY', 'TTS_QUOTA', 'TTS_FAILED', 'PART_NOT_READY',
 ]);
 
 /** Should the speaker play for this account (tts.access: testers first, then everyone)? */

@@ -28,6 +28,7 @@ import { supabase } from '../lib/supabase';
 import { stopPayments } from '../lib/payments';
 import type {
   AuthStatus,
+  CreditsHint,
   DeeperAnswers,
   EntitlementHint,
   Gender,
@@ -45,6 +46,7 @@ type SessionValue = {
   context: DeeperAnswers;
   onboarding: OnboardingState;
   entitlement: EntitlementHint;
+  credits: CreditsHint;
   settings: UserSettings;
   /** A tester account: its answers show the four testing marks (C6). Set on the server only. */
   tester: boolean;
@@ -86,6 +88,8 @@ type SessionValue = {
   deleteAccount: () => Promise<void>;
   /** Re-reads server state. */
   refresh: () => Promise<void>;
+  /** The balance the server just reported (after a reply), without another request. */
+  setCreditsLeft: (available: number) => void;
 };
 
 const EMPTY_ENTITLEMENT: EntitlementHint = {
@@ -94,6 +98,9 @@ const EMPTY_ENTITLEMENT: EntitlementHint = {
   trialRemaining: 5,
   trialTotal: 5,
 };
+
+/** Also the answer of a server from before credits (28 Dec 2026). */
+const NO_CREDITS: CreditsHint = { on: false, available: 0, welcome: 0 };
 
 const DEFAULT_SETTINGS: UserSettings = { notifications: true, voicePlayback: true, haptics: true };
 
@@ -118,6 +125,7 @@ type Me = {
   context: DeeperAnswers;
   onboarding: OnboardingState;
   entitlement: EntitlementHint;
+  credits?: CreditsHint;
   settings: UserSettings;
 };
 
@@ -457,6 +465,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (authSession) await loadMe();
   }, [authSession, loadMe]);
 
+  const setCreditsLeft = useCallback((available: number) => {
+    setMe((m) => (m?.credits && m.credits.available !== available ? { ...m, credits: { ...m.credits, available } } : m));
+  }, []);
+
   // The Haptics switch in Settings governs every haptic in the app. Signed out,
   // or before the settings load, they are on.
   const hapticsOn = me?.settings?.haptics ?? DEFAULT_SETTINGS.haptics;
@@ -472,6 +484,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       context: me?.context ?? {},
       onboarding: me?.onboarding ?? {},
       entitlement: me?.entitlement ?? EMPTY_ENTITLEMENT,
+      credits: me?.credits ?? NO_CREDITS,
       settings: me?.settings ?? DEFAULT_SETTINGS,
       tester: me?.tester === true,
       pendingEmail,
@@ -491,11 +504,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       updateSettings,
       deleteAccount,
       refresh,
+      setCreditsLeft,
     }),
     [
       status, session, profile, me, pendingEmail, signIn, signUp, signOut, verifyEmailCode, resendVerification,
       clearPendingEmail, exchangeCode, requestPasswordReset, updatePassword, grantConsent,
-      saveProfile, saveDeeper, completeDeeper, updateSettings, deleteAccount, refresh,
+      saveProfile, saveDeeper, completeDeeper, updateSettings, deleteAccount, refresh, setCreditsLeft,
     ],
   );
 

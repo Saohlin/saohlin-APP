@@ -23,7 +23,7 @@ const TRANSCRIBE_TIMEOUT_MS = 150_000;
 /** The server's codes (supabase/functions/_shared/stt/stt.ts), plus the phone's own. */
 export type SttErrorCode =
   | 'UNAUTHENTICATED' | 'INVALID_INPUT' | 'NOT_AVAILABLE' | 'AI_PAUSED' | 'TOO_LONG'
-  | 'RATE_LIMITED' | 'DAILY_LIMIT' | 'NO_SPEECH' | 'STT_FAILED' | 'OFFLINE';
+  | 'RATE_LIMITED' | 'DAILY_LIMIT' | 'NO_CREDITS' | 'NO_SPEECH' | 'STT_FAILED' | 'OFFLINE';
 
 export type SttResult = { kind: 'ok'; text: string } | { kind: 'error'; code: SttErrorCode; retryable: boolean };
 

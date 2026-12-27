@@ -2,7 +2,7 @@
  * Chat screen state. One user message moves through
  *   sending -> sent (accepted) -> [thinking -> streaming] -> done
  * with side exits: failed (retry with the same clientMsgId, free), held
- * (paywall; answered after purchase), and removed (daily cap, AI paused: the
+ * (paywall or no credits; answered after purchase), and removed (daily cap, AI paused: the
  * server did not store it, so the text goes back into the composer).
  *
  * Pure, so it is tested without a device (lib/chat/chat.test.ts).
@@ -31,6 +31,8 @@ export type Phase = 'idle' | 'sending' | 'thinking' | 'streaming';
 
 export type Notice =
   | { kind: 'paywall'; message: string; userMessageId: string }
+  /** Too few credits. `available` is what the server counted. */
+  | { kind: 'noCredits'; message: string; userMessageId: string; available: number; needed: number }
   | { kind: 'dailyCap'; message: string }
   | { kind: 'aiPaused'; message: string }
   | { kind: 'rateLimited'; retryAfterSeconds: number }
@@ -225,6 +227,19 @@ function onEvent(s: ChatState, e: ChatEvent, key: string, now: string): ChatStat
             conversationId: e.data.conversationId ?? s.conversationId,
             trialRemaining: 0,
             notice: { kind: 'paywall', message: e.data.message, userMessageId: e.data.userMessageId ?? '' },
+            messages: update(s.messages, key, { status: 'held', id: e.data.userMessageId }),
+          };
+        case 'NO_CREDITS':
+          return {
+            ...base,
+            conversationId: e.data.conversationId ?? s.conversationId,
+            notice: {
+              kind: 'noCredits',
+              message: e.data.message,
+              userMessageId: e.data.userMessageId ?? '',
+              available: e.data.available ?? 0,
+              needed: e.data.needed ?? 0,
+            },
             messages: update(s.messages, key, { status: 'held', id: e.data.userMessageId }),
           };
         case 'RATE_LIMITED':

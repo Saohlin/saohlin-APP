@@ -43,7 +43,10 @@ export function SecondaryButton({
   compact,
   className,
   haptic = true,
+  accessibilityLabel,
 }: Common & {
+  /** Read instead of the title, when the title alone does not say what is acted on. */
+  accessibilityLabel?: string;
   /** Decorative glyph at the right end; part of the button's own tap target. */
   trailingIcon?: IconName;
   /** Compact variant for use inside a card: shorter capsule, `label` type. */
@@ -57,6 +60,7 @@ export function SecondaryButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!off, busy: !!loading }}
       disabled={off}
       onPress={tap}

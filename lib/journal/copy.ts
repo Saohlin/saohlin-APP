@@ -43,6 +43,7 @@ export function actionFaultCopy(kind: JournalErrorKind, fallback: Key = 'journal
 /** A limit on writing or searching. Never an error: the wording is calm. */
 export function limitCopy(limit: Limit): Key {
   if (limit.code === 'LIMIT_REACHED') return 'journal.full';
+  if (limit.code === 'PAYWALL') return 'journal.membershipNeeded';
   const wait = waitKind(limit.retryAfterSeconds);
   return wait === 'tomorrow' ? 'journal.waitTomorrow' : wait === 'minutes' ? 'journal.waitMinutes' : 'journal.waitMoment';
 }
