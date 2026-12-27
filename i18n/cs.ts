@@ -590,7 +590,7 @@ export const cs = {
     passwordWeak: 'Tohle heslo je příliš slabé nebo známé. Zvol jiné.',
     passwordSame: 'Nové heslo musí být jiné než to původní.',
     rateLimited: 'Příliš mnoho pokusů. Chvíli počkej a pak to zkus znovu.',
-    ageMinimum: 'Aplikace je určená pro uživatele od 15 let.',
+    ageMinimum: 'Aplikace je určená pro uživatele od 16 let.',
     consentRequired: 'Pro pokračování je potřeba souhlas se zpracováním údajů.',
     generic: 'Něco se nepovedlo. Zkus to prosím znovu.',
     confirmationStillOn: 'Účet je vytvořený, ale server stále vyžaduje potvrzení e-mailu. Vypni ho v nastavení Supabase.',

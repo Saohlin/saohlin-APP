@@ -19,7 +19,7 @@ export const EMAIL_VERIFICATION_REQUIRED = true;
 export const EMAIL_CODE_LENGTH = 6;
 
 /** Minimum age to register. Also enforced by the database. */
-export const MIN_AGE = 15;
+export const MIN_AGE = 16;
 
 /** Deep links the auth emails redirect to. Also listed in the Supabase redirect allow-list. */
 export const AUTH_CALLBACK_URL = Linking.createURL('/auth-callback');

@@ -568,7 +568,7 @@ export const en: Dictionary = {
     passwordWeak: 'This password is too weak or too common. Choose another.',
     passwordSame: 'Your new password must be different from the old one.',
     rateLimited: 'Too many attempts. Wait a moment and try again.',
-    ageMinimum: 'The app is for users aged 15 and over.',
+    ageMinimum: 'The app is for users aged 16 and over.',
     consentRequired: 'Consent to data processing is needed to continue.',
     generic: 'Something went wrong. Please try again.',
     confirmationStillOn: 'The account was created, but the server still requires email confirmation. Switch it off in the Supabase settings.',
