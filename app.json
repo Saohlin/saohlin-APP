@@ -21,7 +21,7 @@
         "dark": "./assets/ios-icon-dark.png",
         "tinted": "./assets/ios-icon-tinted.png"
       },
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.saohlin.app",
       "config": {
         "usesNonExemptEncryption": false
