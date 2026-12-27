@@ -1,7 +1,7 @@
 // Test configurations for Claudia's comparison (her WhatsApp of 22 Oct 2026).
 //
 //   A  the current pipeline, unchanged (prompt.ts, modes, gate). Everyone not
-//      listed in app_config "chat.variants" gets A.
+//      listed in app_config "chat.variants" gets its "default" (D since 27 Dec 2026), or A.
 //   B  the same reply model with only a minimal identity and safety prompt:
 //      no knowledge base, no coaching instructions, no modes, no word limits,
 //      no sentence gate.
@@ -26,9 +26,10 @@ import { cardBlock, cardKnowledgeBlock, crisisBlock, KEEP_REQUESTS_RULE, PROFESS
 
 export type Variant = "A" | "B" | "C" | "D";
 
-/** The variant for one user from app_config "chat.variants" ({"<user uuid>": "B"}). Unknown or missing means A. */
+/** The variant for one user from app_config "chat.variants" ({"default": "D", "<user uuid>": "B"}). Unknown or missing means A. */
 export function variantOf(cfg: unknown, userId: string): Variant {
-  const v = (cfg && typeof cfg === "object" ? (cfg as Record<string, unknown>)[userId] : null);
+  const map = (cfg && typeof cfg === "object" ? cfg : {}) as Record<string, unknown>;
+  const v = map[userId] ?? map.default;
   return v === "B" || v === "C" || v === "D" ? v : "A";
 }
 

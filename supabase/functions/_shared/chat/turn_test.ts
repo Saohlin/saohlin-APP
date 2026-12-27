@@ -102,6 +102,9 @@ async function setup() {
     (${PETR}, 'petr@test.local', ${sql.json({ profile: { displayName: "Petr", vocative: "Petře", dateOfBirth: "1985-01-01", gender: "male" }, consent: { accepted: true } })})`;
   await sql`update public.app_config set value = '100' where key = 'limits.rate_per_minute'`;
   await sql`update public.app_config set value = '[]' where key = 'crisis.resources'`;
+  // These tests are about version A and the trial; the live defaults are D and no trial.
+  await sql`update public.app_config set value = '{}' where key = 'chat.variants'`;
+  await sql`update public.app_config set value = '5' where key = 'trial.total_replies'`;
 }
 async function teardown() {
   await sql`delete from auth.users where id in (${EVA}, ${PETR})`;

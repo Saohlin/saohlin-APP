@@ -167,10 +167,13 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
     return;
   }
 
-  emit({
+  const accept = () => emit({
     event: "accepted",
     data: { conversationId: st.conversationId, userMessageId: st.userMessageId, trialRemaining: st.trialRemaining ?? null, degraded: !!st.degraded },
   });
+  // Without credits nothing is promised yet: the crisis check decides first (step 3).
+  const noCredits = st.noCredits === true;
+  if (!noCredits) accept();
 
   if (st.kind === "replay") {
     for (const s of splitSentences(st.reply)) emit({ event: "delta", data: { text: s } });
@@ -251,13 +254,6 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
     const keyword = keywordScreen(said, (cfg["crisis.patterns"] ?? []) as string[]);
     const priorUserTurns = history.filter((h) => h.role === "user").map((h) => h.content);
 
-    const planP = planTurn(said, history, async (messages) => {
-      const r = await timed("planner", plannerModel, () =>
-        withTimeout(to.plannerMs, (signal) =>
-          deps.ai.chat(messages, { model: plannerModel, params: withTemp(plannerModel, tempOf("planner", 0)), signal, json: true })));
-      return r.text;
-    }).then((p) => (mark("planner"), p));
-
     const classP: Promise<CrisisLevel> = timed("crisis", plannerModel, () =>
       withTimeout(to.classifierMs, (signal) =>
         deps.ai.chat(classifierMessages(said, priorUserTurns), {
@@ -266,6 +262,33 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
       .then((r) => parseClassifier(r.text))
       .catch(() => "low" as CrisisLevel)
       .then((l) => (mark("classifier"), l));
+
+    // Help in a crisis never depends on the balance: with no credits left, a message
+    // that shows one is answered in full, free. Any other waits for a purchase, and
+    // nothing but this one check has been paid for.
+    if (noCredits) {
+      if (!forcesBoundary(maxLevel(keyword, await classP))) {
+        await deps.db.rpc("await_credits", { p_user: userId, p_user_message_id: userMessageId });
+        await logCalls(deps, userId, userMessageId, calls, cfg);
+        emit({
+          event: "limit",
+          data: {
+            code: "NO_CREDITS", message: ((cfg["chat.limit_messages"] ?? {}) as Record<string, string>).NO_CREDITS ?? "",
+            conversationId: st.conversationId, userMessageId, available: st.available ?? 0, needed: st.needed ?? 0,
+          },
+        });
+        log("chat.limit", { code: "NO_CREDITS", user: userId });
+        return;
+      }
+      accept();
+    }
+
+    const planP = planTurn(said, history, async (messages) => {
+      const r = await timed("planner", plannerModel, () =>
+        withTimeout(to.plannerMs, (signal) =>
+          deps.ai.chat(messages, { model: plannerModel, params: withTemp(plannerModel, tempOf("planner", 0)), signal, json: true })));
+      return r.text;
+    }).then((p) => (mark("planner"), p));
 
     const embModel = String(cfg["model.embedding"] ?? "text-embedding-3-large");
     const query = retrievalQuery(
@@ -464,13 +487,19 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
         tokensOut: sum((u) => u.completion_tokens ?? 0),
         costEur: replyCalls.reduce((a, c) => a + (c.usage ? cost(cfg["model.prices"], c.model, c.usage) : 0), 0),
         timings, hardFailures: [...new Set(hardFailures)], retried, degraded: !!st.degraded || interrupted,
-        crisisFlag: forcesBoundary(level),
+        crisisFlag: forcesBoundary(level), interrupted,
       },
       p_retrievals: retrievals,
       p_crisis_card: acute,
     });
     if (acute) emit({ event: "crisis", data: { resources } });
-    emit({ event: "done", data: { assistantMessageId: fin.assistantMessageId, mode: p.mode } });
+    emit({
+      event: "done",
+      data: {
+        assistantMessageId: fin.assistantMessageId, mode: p.mode,
+        ...(typeof fin.available === "number" ? { credits: { charged: fin.charged ?? 0, available: fin.available } } : {}),
+      },
+    });
     if (recheck) {
       // After the reply is out. If this fails the re-check is simply offered again.
       try { await deps.db.rpc("mark_profile_recheck", { p_user: userId }); } catch { /* next turn */ }

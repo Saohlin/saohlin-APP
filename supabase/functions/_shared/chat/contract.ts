@@ -19,7 +19,7 @@ export interface ChatRequest {
 export type ErrorCode =
   | "UNAUTHENTICATED" | "INVALID_INPUT" | "NOT_FOUND" | "RATE_LIMITED"
   | "AI_UNAVAILABLE" | "CREDIT_EXHAUSTED" | "MAINTENANCE";
-export type LimitCode = "PAYWALL" | "DAILY_CAP" | "AI_PAUSED" | "RATE_LIMITED";
+export type LimitCode = "PAYWALL" | "NO_CREDITS" | "DAILY_CAP" | "AI_PAUSED" | "RATE_LIMITED";
 
 export interface CrisisResource { name: string; phone: string; hours?: string; audience?: string }
 
@@ -27,8 +27,8 @@ export type ChatEvent =
   | { event: "accepted"; data: { conversationId: string; userMessageId: string; trialRemaining: number | null; degraded: boolean } }
   | { event: "delta"; data: { text: string } }
   | { event: "crisis"; data: { resources: CrisisResource[] } }
-  | { event: "done"; data: { assistantMessageId: string; mode: string } }
-  | { event: "limit"; data: { code: LimitCode; message: string; retryAfterSeconds?: number; conversationId?: string; userMessageId?: string } }
+  | { event: "done"; data: { assistantMessageId: string; mode: string; credits?: { charged: number; available: number } } }
+  | { event: "limit"; data: { code: LimitCode; message: string; retryAfterSeconds?: number; conversationId?: string; userMessageId?: string; available?: number; needed?: number } }
   | { event: "error"; data: { code: ErrorCode; retryable: boolean } };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

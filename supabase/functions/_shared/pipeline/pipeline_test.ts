@@ -282,4 +282,6 @@ Deno.test("variantOf: D is a valid setting; anything unknown is A", async () => 
   const { variantOf } = await import("./variants.ts");
   eq(variantOf({ u1: "D" }, "u1"), "D");
   eq(variantOf({ u1: "E" }, "u1"), "A");
+  eq(variantOf({ default: "D" }, "u2"), "D", "the default is for everyone not listed");
+  eq(variantOf({ default: "D", u1: "C" }, "u1"), "C", "a user's own setting wins");
 });
