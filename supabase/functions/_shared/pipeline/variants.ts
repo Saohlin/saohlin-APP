@@ -175,5 +175,21 @@ export class PassGate {
   }
 }
 
-/** Output ceiling for B and C: generous, so length is the model's choice, not a limit. */
+/** Output ceiling when app_config has no chat.reply_max_output, and for crisis replies: generous. */
 export const VARIANT_MAX_TOKENS = 2000;
+
+/** Czech text on OpenAI's o200k encoding: 2.7 to 2.9 characters per token. The low end, so the estimate errs high. */
+const CHARS_PER_TOKEN = 2.7;
+export const estimateTokens = (messages: { content: string }[]): number =>
+  Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / CHARS_PER_TOKEN);
+
+/**
+ * The part of the history that fits: the oldest messages go first, until the prompt
+ * built with the rest is at most `limit` tokens. Never anything but history.
+ */
+export function fitHistory<T extends { content: string }>(history: T[], build: (h: T[]) => { content: string }[], limit: number): T[] {
+  let over = estimateTokens(build(history)) - limit;
+  let i = 0;
+  while (over > 0 && i < history.length) over -= history[i++].content.length / CHARS_PER_TOKEN;
+  return history.slice(i);
+}

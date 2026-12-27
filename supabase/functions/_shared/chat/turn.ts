@@ -21,7 +21,7 @@ import { classifierMessages, type CrisisLevel, forcesBoundary, keywordScreen, ma
 import { maxLimits, retrievalQuery } from "../pipeline/query.ts";
 import { search, split, unaccent, words } from "../pipeline/pyre.ts";
 import type { StyleRules } from "../pipeline/checks.ts";
-import { buildVariantMessages, type DKnowledge, PassGate, VARIANT_MAX_TOKENS, variantOf } from "../pipeline/variants.ts";
+import { buildVariantMessages, type DKnowledge, fitHistory, PassGate, VARIANT_MAX_TOKENS, variantOf } from "../pipeline/variants.ts";
 
 export class DbError extends Error {
   constructor(readonly code: string, message: string) {
@@ -87,6 +87,7 @@ const CONFIG_KEYS = [
   "model.reply", "model.reply_degraded", "model.planner", "model.embedding",
   "model.params", "model.prices", "chat.temperature", "chat.max_tokens_per_word", "memory.search_limit",
   "chat.variants", "chat.reasoning_allowance", "chat.communication_rules", "chat.variant_d.exclude",
+  "chat.reply_max_input", "chat.reply_max_output",
 ];
 
 // "what I told you last time" -- the only turns that search layer 4.
@@ -356,12 +357,16 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
       };
     }
     if (variant !== "A") {
-      messages = buildVariantMessages(variant, {
-        person, history, userMsg, moments: pools.memory ?? [], journalEntry: entry, card, crisis: { level, resources },
+      const build = (past: Turn[]) => buildVariantMessages(variant, {
+        person, history: past, userMsg, moments: pools.memory ?? [], journalEntry: entry, card, crisis: { level, resources },
         voice: req.inputMethod === "voice",
         cardKnowledge: { items: used.cards, names: pools.cardNames ?? [] },
         knowledge,
       });
+      const maxInput = Number(cfg["chat.reply_max_input"] ?? 0);
+      const kept = maxInput > 0 ? fitHistory(history, build, maxInput) : history;
+      if (kept.length < history.length) log("chat.history_trimmed", { user: userId, dropped: history.length - kept.length });
+      messages = build(kept);
       // What reached the model, so message_retrievals and the admin worklist show it.
       used = knowledge
         ? { ...used, ...knowledge, rules: [], exemplars: [] }
@@ -378,7 +383,9 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
     // the word budget and replies stopped mid-word (Test 01, 26 Oct 2026).
     // Length is still held by the mode's word range and the too_long check.
     const reasoning = Number(cfg["chat.reasoning_allowance"] ?? 2000);
-    const maxTokens = variant === "A" ? Math.ceil(hi * 1.3 * perWord) + 64 + reasoning : VARIANT_MAX_TOKENS + reasoning;
+    const maxTokens = variant === "A" ? Math.ceil(hi * 1.3 * perWord) + 64 + reasoning :
+      // Reasoning included. Someone in distress is never cut short.
+      forcesBoundary(level) ? VARIANT_MAX_TOKENS + reasoning : Number(cfg["chat.reply_max_output"] ?? VARIANT_MAX_TOKENS + reasoning);
     const hardFailures: string[] = [];
     let released = 0;
     let firstDelta = false;
@@ -395,6 +402,8 @@ export async function runTurn(deps: Deps, userId: string, req: ChatRequest, emit
           model: replyModel, params: withTemp(replyModel, tempOf("reply", 0.7)), maxTokens, signal: controller.signal,
         })) {
           if (chunk.usage) usage = chunk.usage;
+          // Stopped by the output limit, not by the model: stored, so the admin and the logs show it.
+          if (chunk.finish === "length") hardFailures.push("cut_at_limit");
           if (!chunk.delta || stopped) continue;
           if (!firstToken) { firstToken = true; if (!timings.first_token) mark("first_token"); }
           const r = gate.push(chunk.delta);

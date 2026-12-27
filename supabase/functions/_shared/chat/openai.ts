@@ -22,7 +22,7 @@ export class ProviderError extends Error {
 
 export interface AI {
   chat(messages: ChatMessage[], opts: CallOpts): Promise<{ text: string; usage: Usage }>;
-  chatStream(messages: ChatMessage[], opts: CallOpts): AsyncGenerator<{ delta?: string; usage?: Usage }>;
+  chatStream(messages: ChatMessage[], opts: CallOpts): AsyncGenerator<{ delta?: string; usage?: Usage; finish?: string }>;
   embed(text: string, opts: { model: string; dims: number; signal?: AbortSignal }): Promise<{ vector: number[]; usage: Usage }>;
 }
 
@@ -98,6 +98,8 @@ export class OpenAI implements AI {
           const j = JSON.parse(payload);
           const delta = j?.choices?.[0]?.delta?.content;
           if (delta) yield { delta };
+          const finish = j?.choices?.[0]?.finish_reason;
+          if (finish) yield { finish: String(finish) };
           if (j?.usage) yield { usage: j.usage as Usage };
         }
       }

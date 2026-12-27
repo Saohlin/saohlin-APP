@@ -285,3 +285,13 @@ Deno.test("variantOf: D is a valid setting; anything unknown is A", async () => 
   eq(variantOf({ default: "D" }, "u2"), "D", "the default is for everyone not listed");
   eq(variantOf({ default: "D", u1: "C" }, "u1"), "C", "a user's own setting wins");
 });
+
+Deno.test("fitHistory: the oldest messages go first, nothing else", async () => {
+  const { estimateTokens, fitHistory } = await import("./variants.ts");
+  const h = [1, 2, 3, 4].map((n) => ({ role: "user", content: String(n).repeat(2700) })); // 1,000 tokens each
+  const build = (past: { content: string }[]) => [{ content: "s".repeat(5400) }, ...past, { content: "m".repeat(2700) }]; // 3,000 besides
+  ok(Math.abs(estimateTokens(build(h)) - 7000) <= 1);
+  eq(fitHistory(h, build, 7100), h, "it fits: untouched");
+  eq(fitHistory(h, build, 5100).map((t) => t.content[0]), ["3", "4"], "the two newest stay");
+  eq(fitHistory(h, build, 100), [], "never more than the history");
+});

@@ -8,6 +8,7 @@ import { deepStrictEqual, ok } from "node:assert";
 import postgres from "npm:postgres@3";
 import type { ChatEvent, ChatRequest } from "./contract.ts";
 import { type AI, type CallOpts, type ChatMessage, ProviderError } from "./openai.ts";
+import { estimateTokens } from "../pipeline/variants.ts";
 import { type Db, DbError, resetKbCache, runTurn } from "./turn.ts";
 
 const DSN = Deno.env.get("DATABASE_URL");
@@ -40,9 +41,10 @@ const db: Db = {
   },
 };
 
-type Script = { crisis?: string | Error; reply?: string | Error; breakAfter?: number; waitMs?: number };
+type Script = { finish?: string;  crisis?: string | Error; reply?: string | Error; breakAfter?: number; waitMs?: number };
 class FakeAI implements AI {
   kinds: string[] = [];
+  sent: { messages: ChatMessage[]; maxTokens?: number }[] = [];
   constructor(private s: Script) {}
   async chat(m: ChatMessage[], _o: CallOpts) {
     const crisis = m[0].content.startsWith("Posuzuješ jednu zprávu");
@@ -50,7 +52,8 @@ class FakeAI implements AI {
     if (crisis && this.s.crisis instanceof Error) throw this.s.crisis;
     return { text: crisis ? (this.s.crisis as string ?? '{"level":"none"}') : '{"mode":"PROZKOUMANI","vim":[],"chybi":"","otazka":""}', usage: { prompt_tokens: 10, completion_tokens: 5 } };
   }
-  async *chatStream(_m: ChatMessage[], _o: CallOpts) {
+  async *chatStream(m: ChatMessage[], o: CallOpts) {
+    this.sent.push({ messages: m, maxTokens: o.maxTokens });
     this.kinds.push("reply");
     if (this.s.waitMs) await new Promise((r) => setTimeout(r, this.s.waitMs));
     const v = this.s.reply ?? REPLY;
@@ -60,6 +63,7 @@ class FakeAI implements AI {
       throw new ProviderError("unavailable", 0, "stream");
     }
     yield { delta: v };
+    if (this.s.finish) yield { finish: this.s.finish };
     yield { usage: { prompt_tokens: 9000, completion_tokens: 500 } };
   }
   async embed() {
@@ -257,3 +261,28 @@ test("credits off: the trial and the paywall as before, no account made", 0, asy
   eq((await turn(req("Druhá."))).last.data.code, "PAYWALL");
   eq((await sql`select count(*)::int as n from public.credit_accounts where user_id = ${USER}`)[0].n, 0);
 }, "off");
+
+test("the reply limit: 1,000 tokens, but not in a crisis", 100, async () => {
+  eq((await turn(req("Jak najdu klid?"))).ai.sent[0].maxTokens, 1000);
+  eq((await turn(req("Dneska je toho na mě moc."), { crisis: '{"level":"elevated"}' })).ai.sent[0].maxTokens, 4000);
+});
+
+test("a reply cut at the limit is marked", 100, async () => {
+  const r = await turn(req("Napiš mi dlouhý text."), { finish: "length" });
+  eq(r.last.event, "done");
+  const [m] = await sql`select hard_failures from public.message_meta where message_id = ${r.last.data.assistantMessageId}`;
+  ok(m.hard_failures.includes("cut_at_limit"));
+});
+
+test("a long conversation: the oldest messages are left out, the new one never", 100, async () => {
+  const first = await turn(req("NEJSTARSI " + "a".repeat(3900)));
+  const conversationId = first.events[0].data.conversationId;
+  await turn(req("DRUHA " + "b".repeat(3900), { conversationId }));
+  // Just under what the whole conversation needs: only the oldest message has to go.
+  const full = estimateTokens((await turn(req("NOVA otázka", { conversationId }))).ai.sent[0].messages);
+  await sql`update public.app_config set value = ${String(full - 1)}::text::jsonb where key = 'chat.reply_max_input'`;
+  const r = await turn(req("NOVA otázka", { conversationId }));
+  const all = r.ai.sent[0].messages.map((m) => m.content).join(" ");
+  ok(!all.includes("NEJSTARSI"), "the oldest is gone");
+  ok(all.includes("DRUHA") && all.includes("NOVA otázka"));
+});
