@@ -7,6 +7,10 @@
 // history items that could not be deleted at once (_shared/tts). Needs
 // ELEVENLABS_API_KEY as well.
 //
+// Body {"task":"purchases_check"} (ops.purchases_tick, every night): compare the
+// credit packs RevenueCat knows with ours (_shared/payments/packs.ts). Needs
+// REVENUECAT_SECRET_KEY as well.
+//
 // Deployed with JWT verification off (it is not a user endpoint); the caller
 // must present the shared secret instead. Secrets: JOBS_SECRET (also stored in
 // Vault as `jobs_secret`), OPENAI_API_KEY. SUPABASE_URL and
@@ -18,6 +22,8 @@ import { log } from "../_shared/chat/log.ts";
 import { runJobs } from "../_shared/memory/worker.ts";
 import { runCleanup } from "../_shared/tts/tts.ts";
 import { cleanupDeps } from "../_shared/tts/deps.ts";
+import { checkPurchases } from "../_shared/payments/packs.ts";
+import { checkDeps } from "../_shared/payments/deps.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -49,6 +55,11 @@ Deno.serve(async (req) => {
   const work = task === "tts_cleanup"
     ? runCleanup(cleanupDeps(service)).then((r) => (log("tts.cleanup", r), r)).catch((e) => {
       log("tts.cleanup_crashed", { code: (e as { message?: string })?.message ?? "unknown" });
+      return null;
+    })
+    : task === "purchases_check"
+    ? checkPurchases(checkDeps(service)).then((r) => (log("payments.check", r), r)).catch((e) => {
+      log("payments.check_crashed", { code: (e as { message?: string })?.message ?? "unknown" });
       return null;
     })
     : runJobs({ db, ai }).catch((e) => {

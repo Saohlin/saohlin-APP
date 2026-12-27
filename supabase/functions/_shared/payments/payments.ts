@@ -8,7 +8,12 @@
  * Either way the subscriber is read from RevenueCat's REST API, never taken from
  * the request body, and stored with payments_apply. The app user id in RevenueCat
  * is the Supabase user id (Purchases.logIn(userId) in the app).
+ *
+ * Credit packs (packs.ts) come the same two ways. The webhook's event names the
+ * store transaction; `sync` reads the list of purchases, once credits.sync_purchases
+ * is on. Packs are handled first, so they do not wait for a slow RevenueCat API.
  */
+import { factsOf, packKind, packOf, packsOf, welcomeKey, type PackKind, type PaymentsConfig, type StoreFacts } from "./packs.ts";
 
 export type Subscriber = {
   active: boolean;
@@ -22,19 +27,29 @@ export type Subscriber = {
 
 export type ApplyResult = { ok: boolean; active?: boolean; reason?: string; duplicate?: boolean; testAccess?: boolean };
 
+/** welcomeKey: the store's id of the subscription (packs.ts). */
+export type StoreEvent = { id: string; type: string; welcomeKey: string | null; sandbox: boolean };
+
 export type PaymentsDeps = {
   webhookAuth: string;
   /** Verified user id from a JWT, or null. */
   userFromToken(token: string): Promise<string | null>;
-  entitlementId(): Promise<string>;
+  config(): Promise<PaymentsConfig>;
   /** RevenueCat GET /v1/subscribers/{id}: the raw `subscriber` object, or null if unknown. */
   fetchSubscriber(appUserId: string): Promise<Record<string, unknown> | null>;
-  apply(userId: string, s: Subscriber, event?: { id: string; type: string }): Promise<ApplyResult>;
+  apply(userId: string, s: Subscriber, event?: StoreEvent): Promise<ApplyResult>;
+  /** credits_purchase: add or take back the credits of one store transaction, once. */
+  credit(userId: string, kind: PackKind, facts: StoreFacts): Promise<{ ok: boolean; reason?: string; note?: string }>;
+  /** payments_event: price, product and reason of the event, for the sales figures. */
+  record(eventId: string, userId: string, type: string, facts: StoreFacts): Promise<void>;
+  log(event: string, fields: Record<string, string | number | boolean | null>): void;
   now(): number;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EVENT_TYPE = /^[A-Z_]{1,64}$/;
+/** The app's list can grow for years; the newest are the only ones that can be new. */
+const SYNC_PACKS = 20;
 
 /** Constant-time comparison for the webhook secret. */
 export function sameSecret(a: string, b: string): boolean {
@@ -113,13 +128,37 @@ export async function handlePayments(
     const users = usersOf(event);
     // Not one of ours (an anonymous purchase before logIn): acknowledge so RevenueCat stops retrying.
     if (!users.length) return { status: 200, body: { ok: true, ignored: "no_user" } };
-    const entitlement = await deps.entitlementId();
+    const { entitlement, packs } = await deps.config();
+    const id = event.id.slice(0, 200);
+    const facts = factsOf(event);
+    const pack = packOf(facts.productId, packs);
+    const kind = packKind(event.type);
+    let creditFailed: string | null = null;
+    if (pack && kind) {
+      if (!facts.transactionId || !facts.store) creditFailed = "no_transaction";
+      else {
+        const c = await deps.credit(users[0], kind, { ...facts, productId: pack });
+        if (c.note || !c.ok) deps.log("payments.pack", { kind, note: c.note ?? c.reason ?? null });
+      }
+    } else if (event.type === "NON_RENEWING_PURCHASE" && !facts.sandbox && facts.store !== "promotional") {
+      // Paid for, but not a product we know: must not pass unnoticed.
+      creditFailed = "unknown_product";
+    }
+
     let ok = true;
     for (const [i, userId] of users.entries()) {
       const sub = readSubscriber(await deps.fetchSubscriber(userId), entitlement, deps.now());
       // The event id marks the event as handled; it goes with the first user only.
-      const r = await deps.apply(userId, sub, i === 0 ? { id: event.id.slice(0, 200), type: event.type } : undefined);
+      const r = await deps.apply(userId, sub, i === 0
+        ? { id, type: event.type, welcomeKey: welcomeKey(event, facts, pack !== null), sandbox: facts.sandbox }
+        : undefined);
       ok &&= r.ok;
+    }
+    await deps.record(id, users[0], event.type, facts);
+    if (creditFailed) {
+      // RevenueCat retries, then shows the event as failed, with a Retry button.
+      deps.log("payments.pack_failed", { reason: creditFailed });
+      return { status: 500, body: { code: "PACK_FAILED" } };
     }
     return { status: 200, body: ok ? { ok: true } : { ok: false, ignored: "no_user" } };
   }
@@ -129,8 +168,20 @@ export async function handlePayments(
   if (!userId) return { status: 401, body: { code: "UNAUTHENTICATED" } };
   const action = ((req.body ?? {}) as { action?: unknown }).action;
   if (action !== "sync") return { status: 400, body: { code: "INVALID_INPUT" } };
-  const sub = readSubscriber(await deps.fetchSubscriber(userId), await deps.entitlementId(), deps.now());
+  const { entitlement, packs, syncPurchases } = await deps.config();
+  const raw = await deps.fetchSubscriber(userId);
+  const sub = readSubscriber(raw, entitlement, deps.now());
   const r = await deps.apply(userId, sub);
   if (!r.ok) return { status: 500, body: { code: "SYNC_FAILED" } };
+  if (syncPurchases) {
+    for (const p of packsOf(raw, packs).slice(0, SYNC_PACKS)) {
+      try {
+        await deps.credit(userId, "purchase", p);
+      } catch {
+        // The webhook reports the same purchase; membership must not wait for it.
+        deps.log("payments.pack_failed", { reason: "sync" });
+      }
+    }
+  }
   return { status: 200, body: { active: r.active === true, periodEndsAt: sub.periodEndsAt, willRenew: sub.willRenew } };
 }

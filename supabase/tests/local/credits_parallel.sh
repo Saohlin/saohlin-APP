@@ -37,6 +37,16 @@ reset 100
 n=$(seq 50 | xargs -P 50 -I{} psql -X -q -At -d "$db" -c "select private.credit_add('$u', 'purchase', 400, 'purchase:dup')" | grep -c '^t$' || true)
 check "one purchase delivered 50 times at once: added" "$n" 1
 
+# 3b. The same store purchase from the webhook and the app, then its refund, 50 times at once.
+reset 100
+buy() { echo "select public.credits_purchase('$u', '$1', '{\"store\":\"app_store\",\"transactionId\":\"par-$2\",\"productId\":\"saohlin_credits_400\",\"sandbox\":false,\"eventMs\":$3}') ->> 'changed'"; }
+q "delete from ops.credit_used"
+sum=$(for i in $(seq 50); do buy purchase 1 1; done | xargs -P 50 -d '\n' -I{} psql -X -q -At -d "$db" -c "{}" | paste -sd+ | bc)
+check "one store purchase reported 50 times at once: added" "$sum" 400
+sum=$(for i in $(seq 25); do buy purchase 2 1; buy refund 2 2; done | xargs -P 50 -d '\n' -I{} psql -X -q -At -d "$db" -c "{}" | paste -sd+ | sed 's/+-/-/g' | bc)
+check "a purchase and its refund, 25 times each, mixed: added" "$sum" 0
+check "balance" "$(q "select balance from public.credit_accounts where user_id = '$u'")" 500
+
 # 4. Random holds, settles, releases, sweeps and purchases, with repeated keys.
 reset 5000
 script=$(mktemp)
