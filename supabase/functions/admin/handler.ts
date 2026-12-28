@@ -49,6 +49,8 @@ export type Deps = {
 
 export const MARKS = ["right", "too_generic", "should_have_asked", "wrong_guide"] as const;
 export const STATUSES = ["new", "in_progress", "fixed", "wont_fix"] as const;
+/** Why a user reported an answer. Reports share the statuses above. */
+export const REPORT_REASONS = ["harmful", "offensive", "wrong", "other"] as const;
 export const CARD_STATUSES = ["draft", "published"] as const;
 export const ART_TYPES = ["png", "jpg", "webp"] as const;
 /** Longest allowed length of each card text, as in the cards table. */
@@ -299,6 +301,28 @@ const ACTIONS: Record<string, (admin: string, p: Payload) => Call> = {
     args: {
       p_admin: admin,
       p_mark_id: uuid(p.markId),
+      p_status: oneOf(p.status, STATUSES, false),
+      p_comment: comment(p.comment),
+    },
+  }),
+
+  "reports.list": (admin, p) => ({
+    fn: "admin_reports_list",
+    args: {
+      p_admin: admin,
+      p_reason: oneOf(p.reason, REPORT_REASONS, true),
+      p_status: oneOf(p.status, STATUSES, true),
+      p_limit: int(p.limit, 25, 1, 100),
+      p_offset: int(p.offset, 0, 0, 1_000_000),
+    },
+  }),
+  "reports.new": (admin) => ({ fn: "admin_reports_new", args: { p_admin: admin } }),
+  "reports.get": (admin, p) => ({ fn: "admin_report_get", args: { p_admin: admin, p_id: uuid(p.reportId) } }),
+  "reports.review": (admin, p) => ({
+    fn: "admin_report_review",
+    args: {
+      p_admin: admin,
+      p_id: uuid(p.reportId),
       p_status: oneOf(p.status, STATUSES, false),
       p_comment: comment(p.comment),
     },

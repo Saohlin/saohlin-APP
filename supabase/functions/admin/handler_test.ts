@@ -217,3 +217,23 @@ Deno.test("cards.delete and cards.setArt remove the artwork the database hands b
   assert.deepEqual(set.removed, []);
   assert.deepEqual(set.calls[0].args, { p_admin: ADMIN, p_id: CARD, p_path: `${CARD}/b.png` });
 });
+
+Deno.test("reports: each action names its database function, with the admin from the token", async () => {
+  const { handle, calls } = setup(admin);
+  await handle(post({ action: "reports.list", payload: { reason: "harmful", status: "new", offset: 25, p_admin: MARK } }));
+  await handle(post({ action: "reports.new" }));
+  await handle(post({ action: "reports.get", payload: { reportId: MARK } }));
+  await handle(post({ action: "reports.review", payload: { reportId: MARK, status: "fixed", comment: "Upraveno." } }));
+  assert.deepEqual(calls, [
+    { fn: "admin_reports_list", args: { p_admin: ADMIN, p_reason: "harmful", p_status: "new", p_limit: 25, p_offset: 25 } },
+    { fn: "admin_reports_new", args: { p_admin: ADMIN } },
+    { fn: "admin_report_get", args: { p_admin: ADMIN, p_id: MARK } },
+    { fn: "admin_report_review", args: { p_admin: ADMIN, p_id: MARK, p_status: "fixed", p_comment: "Upraveno." } },
+  ]);
+  for (const payload of [{ reason: "spam" }, { status: "done" }]) {
+    assert.equal((await handle(post({ action: "reports.list", payload }))).status, 400);
+  }
+  assert.equal((await handle(post({ action: "reports.get", payload: { reportId: "x" } }))).status, 400);
+  assert.equal((await handle(post({ action: "reports.review", payload: { reportId: MARK } }))).status, 400);
+  assert.equal(calls.length, 4);
+});
