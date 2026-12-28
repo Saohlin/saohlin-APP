@@ -18,6 +18,7 @@ import {
   Envelope,
   Eye,
   EyeSlash,
+  Flag,
   Gear,
   Gift,
   Heart,
@@ -59,7 +60,7 @@ export type IconName =
   | 'forward' | 'close' | 'check' | 'checks' | 'chevron-down' | 'chevron-right'
   | 'alert' | 'info' | 'refresh' | 'wifi-off' | 'plus' | 'trash' | 'edit'
   | 'download' | 'star' | 'clock' | 'more' | 'expand' | 'collapse' | 'phone' | 'arrow-right'
-  | 'sort-newest' | 'sort-oldest' | 'pause';
+  | 'sort-newest' | 'sort-oldest' | 'pause' | 'flag';
 
 const MAP: Record<IconName, PhosphorIcon> = {
   chat: ChatCircle,
@@ -76,6 +77,8 @@ const MAP: Record<IconName, PhosphorIcon> = {
   'arrow-right': ArrowRight,
   speaker: SpeakerHigh,
   pause: Pause,
+  // Report an answer.
+  flag: Flag,
   copy: Copy,
   phone: Phone,
   lock: LockSimple,

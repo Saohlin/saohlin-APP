@@ -463,6 +463,21 @@ export const en: Dictionary = {
     signOutMessage: 'You can sign back in anytime with your email and password.',
   },
 
+  report: {
+    title: 'Report this reply',
+    done: 'This reply is reported',
+    question: 'What is wrong with the reply?',
+    reasonHarmful: 'It could harm someone',
+    reasonOffensive: 'It is offensive or inappropriate',
+    reasonWrong: 'It is untrue or misleading',
+    reasonOther: 'Something else',
+    note: 'Would you like to add anything? (optional)',
+    privacy: 'Only the text of this reply and your note are sent. Your messages are not.',
+    send: 'Send',
+    thanks: 'Thank you. We will look at the reply.',
+    limit: 'You have used up today’s reports. Please try again tomorrow.',
+    failed: 'The report could not be sent. Please try again.',
+  },
   // DRAFT: membership and AI credits (wallet mock-up, Claudia 20 Dec 2026).
   credits: {
     title: 'My membership',

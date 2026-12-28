@@ -16,6 +16,7 @@ import {
 
 import { radius, space, type as typeScale, useTheme } from '../../theme';
 import { IconButton } from './Button';
+import { Icon } from './Icon';
 import { Text } from './Text';
 import { cx } from './cx';
 import { GLASS_EDGE, SHEEN, SHEEN_STOPS } from './glass';
@@ -80,6 +81,8 @@ export function ChatBubble({
   onListen,
   listen = 'idle',
   listenPrice = 0,
+  onReport,
+  reported,
   onCopy,
   onLongPress,
   showActions,
@@ -95,6 +98,10 @@ export function ChatBubble({
   listen?: 'idle' | 'loading' | 'playing' | 'paused';
   /** Credits the first listen costs; 0 = free or already paid. Shown before the tap. */
   listenPrice?: number;
+  /** Reports this answer as harmful, wrong or offensive. */
+  onReport?: () => void;
+  /** Already reported: the flag stays filled. */
+  reported?: boolean;
   onCopy?: () => void;
   /** Long press on the bubble opens the message's own menu (copy, save to the journal). */
   onLongPress?: () => void;
@@ -167,48 +174,63 @@ export function ChatBubble({
               {text}
             </Text>
             {!mine && showActions ? (
-              <View className="-mr-xxs -mt-xxs flex-row gap-xs">
-                {listen === 'loading' ? (
-                  // Tapping the spinner cancels.
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('chat.listenLoading')}
-                    onPress={onListen}
-                    hitSlop={6}
-                    className="h-[28px] w-[28px] items-center justify-center">
-                    <ActivityIndicator size="small" color={colors.accent} />
-                  </Pressable>
-                ) : (
+              // The flag sits under the other two, where a longer answer leaves the column empty.
+              <View className="-mr-xxs -mt-xxs items-end gap-xs">
+                <View className="flex-row gap-xs">
+                  {listen === 'loading' ? (
+                    // Tapping the spinner cancels.
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('chat.listenLoading')}
+                      onPress={onListen}
+                      hitSlop={6}
+                      className="h-[28px] w-[28px] items-center justify-center">
+                      <ActivityIndicator size="small" color={colors.accent} />
+                    </Pressable>
+                  ) : (
+                    <IconButton
+                      variant="plain"
+                      size={28}
+                      iconSize={17}
+                      iconColor={listen === 'idle' ? colors.textSecondary : colors.accent}
+                      name={listen === 'playing' ? 'pause' : 'speaker'}
+                      label={
+                        listen === 'playing'
+                          ? t('chat.listenPause')
+                          : listen === 'paused'
+                            ? t('chat.listenResume')
+                            : listenPrice > 0
+                              ? tp('chat.listenPrice', listenPrice)
+                              : t('chat.listen')
+                      }
+                      onPress={() => {
+                        if (listen !== 'idle') haptic.tap();
+                        onListen?.();
+                      }}
+                    />
+                  )}
                   <IconButton
                     variant="plain"
                     size={28}
                     iconSize={17}
-                    iconColor={listen === 'idle' ? colors.textSecondary : colors.accent}
-                    name={listen === 'playing' ? 'pause' : 'speaker'}
-                    label={
-                      listen === 'playing'
-                        ? t('chat.listenPause')
-                        : listen === 'paused'
-                          ? t('chat.listenResume')
-                          : listenPrice > 0
-                            ? tp('chat.listenPrice', listenPrice)
-                            : t('chat.listen')
-                    }
-                    onPress={() => {
-                      if (listen !== 'idle') haptic.tap();
-                      onListen?.();
-                    }}
+                    iconColor={copied ? colors.accent : colors.textSecondary}
+                    name={copied ? 'checks' : 'copy'}
+                    label={t(copied ? 'chat.copied' : 'chat.copy')}
+                    onPress={copy}
                   />
-                )}
-                <IconButton
-                  variant="plain"
-                  size={28}
-                  iconSize={17}
-                  iconColor={copied ? colors.accent : colors.textSecondary}
-                  name={copied ? 'checks' : 'copy'}
-                  label={t(copied ? 'chat.copied' : 'chat.copy')}
-                  onPress={copy}
-                />
+                </View>
+                {onReport ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t(reported ? 'report.done' : 'report.title')}
+                    accessibilityState={{ disabled: !!reported }}
+                    disabled={reported}
+                    onPress={onReport}
+                    hitSlop={8}
+                    className="h-[28px] w-[28px] items-center justify-center active:opacity-60">
+                    <Icon name="flag" size={16} filled={reported} color={reported ? colors.accent : colors.textSecondary} />
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
           </View>

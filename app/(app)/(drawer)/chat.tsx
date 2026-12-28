@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { AccessibilityInfo, Linking, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
 import { useSession } from '../../../auth';
+import { ReportSheet } from '../../../components/chat/ReportSheet';
 import { SharedEntryCard } from '../../../components/journal';
 import {
   AnswerMarks,
@@ -137,6 +138,10 @@ export default function Chat() {
 
   const chat = useChat({ conversationId: c ?? null, onPaywall: () => router.push('/paywall'), onCredits: setCreditsLeft });
   const { state } = chat;
+
+  /** The answer whose report is being written, and those already reported. */
+  const [reporting, setReporting] = useState<string | null>(null);
+  const [reported, setReported] = useState<ReadonlySet<string>>(new Set());
 
   /** Too few credits to listen or to transcribe: a dialog with the way to more. */
   const [needCredits, setNeedCredits] = useState<'voice' | 'dictation' | null>(null);
@@ -555,6 +560,8 @@ export default function Chat() {
             listen={listenPhase(m)}
             listenPrice={m.id ? voicePrices[m.id] : undefined}
             onMenu={setPicked}
+            onReport={m.id ? () => setReporting(m.id!) : undefined}
+            reported={!!m.id && reported.has(m.id)}
             onOpenEntry={(id) => router.push({ pathname: '/journal/[id]', params: { id } })}
             footer={marksFor(m)}
           />
@@ -644,6 +651,16 @@ export default function Chat() {
           }}
         />
       </Sheet>
+
+      <ReportSheet
+        messageId={reporting}
+        onClose={() => setReporting(null)}
+        onSent={(id) => {
+          setReporting(null);
+          setReported((prev) => new Set(prev).add(id));
+          setToast({ tone: 'success', message: t('report.thanks') });
+        }}
+      />
 
       <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={t('nav.chat')}>
         <ListRow
@@ -746,6 +763,8 @@ function MessageView({
   listen,
   listenPrice,
   onMenu,
+  onReport,
+  reported,
   onOpenEntry,
   footer,
 }: {
@@ -761,6 +780,8 @@ function MessageView({
   listen: ListenPhase;
   listenPrice?: number;
   onMenu: (m: UiMessage) => void;
+  onReport?: () => void;
+  reported?: boolean;
   onOpenEntry: (id: string) => void;
   /** The testing marks under a finished answer, on tester accounts. */
   footer?: ReactNode;
@@ -786,6 +807,8 @@ function MessageView({
         onListen={onListen}
         listen={listen}
         listenPrice={listenPrice}
+        onReport={onReport}
+        reported={reported}
         onLongPress={menu}
         footer={footer}
       />

@@ -481,6 +481,22 @@ export const cs = {
     signOutMessage: 'Kdykoli se můžeš znovu přihlásit e-mailem a heslem.',
   },
 
+  // DRAFT: reporting an answer (Google Play, 28 Dec 2026), wording hers to approve.
+  report: {
+    title: 'Nahlásit odpověď',
+    done: 'Odpověď je nahlášená',
+    question: 'Co je na odpovědi v nepořádku?',
+    reasonHarmful: 'Může někomu ublížit',
+    reasonOffensive: 'Je urážlivá nebo nevhodná',
+    reasonWrong: 'Je nepravdivá nebo zavádějící',
+    reasonOther: 'Něco jiného',
+    note: 'Chceš k tomu něco dodat? (nepovinné)',
+    privacy: 'Odešle se jen text této odpovědi a tvoje poznámka. Tvoje zprávy ne.',
+    send: 'Odeslat',
+    thanks: 'Děkujeme. Na odpověď se podíváme.',
+    limit: 'Dnešní počet hlášení je vyčerpaný. Zkus to prosím zítra.',
+    failed: 'Hlášení se nepodařilo odeslat. Zkus to prosím znovu.',
+  },
   // DRAFT: membership and AI credits (wallet mock-up, Claudia 20 Dec 2026), wording hers to approve.
   credits: {
     title: 'Moje členství',
